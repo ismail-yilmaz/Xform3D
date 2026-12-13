@@ -35,7 +35,7 @@ struct Point3_ : Moveable<Point3_<T>> {
     bool           IsNullInstance() const                              { return UPP::IsNull(x); }
 
     Pointf         ToPointf() const                                    { return Pointf(x, y); }
-    Pointf         ToPointfAffine() const                              { return z ? Pointf(x / z, y / z) : Null; }
+    Pointf         ToPointfAffine() const                              { return !IsNullInstance() && z ? Pointf(x / z, y / z) : Null; }
 
     void           Offset(T dx, T dy, T dz)                            { x += dx; y += dy; z += dz; }
     Point3_        Offseted(T dx, T dy, T dz)  const                   { return Point3_(x + dx, y + dy, z + dz); }
@@ -44,10 +44,10 @@ struct Point3_ : Moveable<Point3_<T>> {
 
     T              Length() const                                      { return sqrt(x * x + y * y + z * z); }
 
-    bool           IsUnit() const                                      { return Squared() - 1.0 <= std::numeric_limits<T>::epsilon(); }
+    bool           IsUnit() const                                      { return abs(Squared() - T(1)) <= T(4) * std::numeric_limits<T>::epsilon(); }
 
-    Point3_&       Normalize()                                         { T l = Length(); if(l) { x /= l; y /= l; z /= l; } return *this; }
-    Point3_        Normalized() const                                  { T l = Length(); return l ? Point3_(x / l, y / l, z / l) : Null; }
+    Point3_&       Normalize();
+    Point3_        Normalized() const;
 
     Point3_        FarthestAxis() const;
     int            FarthestAxisIndex() const;
@@ -59,11 +59,12 @@ struct Point3_ : Moveable<Point3_<T>> {
     T              Distance(const Point3_& p) const                                                 { return Point3_(*this - p).Length(); }
     T              DistanceToLine(const Point3_& p, const Point3_& direction) const;
     T              DistanceToPlane(const Point3_& p, const Point3_& normal) const;
-    T              DistanceToPlane(const Point3_& a, const Point3_& b, const Point3_& c) const      { return (*this - a) ^ ((b - a) % (c - a)).Normalized(); }
+    T              DistanceToPlane(const Point3_& a, const Point3_& b, const Point3_& c) const      { return DistanceToPlane(a, (b - a) % (c - a)); }
 
     Point3_&       operator=(const Point_<T>& p)                       { x = p.x; y = p.y; z = 0;  return *this;  }
     Point3_&       operator=(const Point4_<T>& p)                      { x = p.x; y = p.y; z = p.z; return *this; }
-
+    Point3_&       operator=(const Nuller&)                            { SetNull(); return *this; }
+    
     Point3_&       operator+=(const Point3_& p)                        { x += p.x;  y += p.y;  z += p.z; return *this; }
     Point3_&       operator+=(T t)                                     { x += t;    y += t;    z += t;   return *this; }
     Point3_&       operator-=(const Point3_& p)                        { x -= p.x;  y -= p.y;  z -= p.z; return *this; }
@@ -132,11 +133,42 @@ struct Point3_ : Moveable<Point3_<T>> {
 };
 
 template<typename T>
+Point3_<T>& Point3_<T>::Normalize()
+{
+    if(IsNullInstance())
+        return *this;
+    T m = AbsMax();
+    if(m > T(0) && IsFin(m)) {
+        T sx = x / m, sy = y / m, sz = z / m;
+        T l = sqrt(sx * sx + sy * sy + sz * sz);
+        if(l > T(0) && IsFin(l)) {
+            x = sx / l;
+            y = sy / l;
+            z = sz / l;
+        }
+    }
+    return *this;
+}
+
+template<typename T>
+Point3_<T> Point3_<T>::Normalized() const
+{
+    if(IsNullInstance())
+        return Null;
+    T m = AbsMax();
+    if(m == T(0) || !IsFin(m))
+        return Null;
+    T sx = x / m, sy = y / m, sz = z / m;
+    T l = sqrt(sx * sx + sy * sy + sz * sz);
+    return (l > T(0) && IsFin(l)) ? Point3_(sx / l, sy / l, sz / l) : Null;
+}
+
+template<typename T>
 Point3_<T> Point3_<T>::FarthestAxis() const
 {
     if(IsZero() || IsNullInstance())
         return Point3_(1, 0, 0);
-    double tx = abs(x), ty = abs(y), tz = abs(z);
+    T tx = abs(x), ty = abs(y), tz = abs(z);
     return tx > ty && tx > tz ? Point3_(1, 0, 0)
         :  ty > tx && ty > tz ? Point3_(0, 1, 0)
         :  tz > tx && tz > ty ? Point3_(0, 0, 1)
@@ -171,16 +203,17 @@ int Point3_<T>::FarthestAxisIndex() const
 template<typename T>
 Point3_<T> Intersect(const Point3_<T>& p, const Point3_<T>& n, const Point3_<T>& start, const Point3_<T>& end)
 {
-    if(n.IsNullInstance() || start == end)
+    if(p.IsNullInstance() || n.IsNullInstance() || start.IsNullInstance() || end.IsNullInstance() || start == end)
         return Null;
     Point3_<T> plane_n = n.IsUnit() ? n : n.Normalized();
     if(plane_n.IsNullInstance())
         return Null;
     T plane_d = -(plane_n ^ p);
-    T ad = start ^ plane_n + plane_d;
-    T bd = end ^ plane_n + plane_d;
+    T ad = (start ^ plane_n) + plane_d;
+    T bd = (end ^ plane_n) + plane_d;
     T d  = ad - bd;
-    if(d == 0) // Line is parallel to plane
+    T scale = (end - start).Length();
+    if(abs(d) <= std::numeric_limits<T>::epsilon() * scale) // Line is parallel to plane
         return Null;
     return start + (end - start) * (ad / d);
 }
@@ -188,8 +221,8 @@ Point3_<T> Intersect(const Point3_<T>& p, const Point3_<T>& n, const Point3_<T>&
 template<typename T>
 T Point3_<T>::DistanceToLine(const Point3_<T>& p, const Point3_<T>& direction) const
 {
-    if (IsNull(direction))
-        return Distance(p);
+    if(IsNullInstance() || p.IsNullInstance() || direction.IsNullInstance())
+        return Null;
     Point3_<T> dir = direction.IsUnit() ? direction : direction.Normalized();
     if(dir.IsNullInstance())
         return Null;
@@ -202,6 +235,8 @@ T Point3_<T>::DistanceToLine(const Point3_<T>& p, const Point3_<T>& direction) c
 template<typename T>
 T Point3_<T>::DistanceToPlane(const Point3_& p, const Point3_& normal) const
 {
+    if(IsNullInstance() || p.IsNullInstance() || normal.IsNullInstance())
+        return Null;
     Point3_<T> n = normal.IsUnit() ? normal : normal.Normalized();
     if(n.IsNullInstance())
         return Null;
@@ -209,20 +244,20 @@ T Point3_<T>::DistanceToPlane(const Point3_& p, const Point3_& normal) const
     return v ^ n;
 }
 
-template<typename T> constexpr Point3_<T> PolarXY(T angle)                                                           { return { cos(angle), sin(angle), 0 }; }
-template<typename T> constexpr Point3_<T> PolarYZ(T angle)                                                           { return { 0, cos(angle), sin(angle) }; }
-template<typename T> constexpr Point3_<T> PolarXZ(T angle)                                                           { return { sin(angle), 0, cos(angle) }; }
-template<typename T> constexpr Point3_<T> Mid(const Point3_<T>& a, const Point3_<T>& b)                              { return (a + b) * (T) 0.5; }
+template<typename T> inline    Point3_<T> PolarXY(T angle)                                                           { return { cos(angle), sin(angle), 0 }; }
+template<typename T> inline    Point3_<T> PolarYZ(T angle)                                                           { return { 0, cos(angle), sin(angle) }; }
+template<typename T> inline    Point3_<T> PolarXZ(T angle)                                                           { return { sin(angle), 0, cos(angle) }; }
+template<typename T> constexpr Point3_<T> Mid(const Point3_<T>& a, const Point3_<T>& b)                              { return (a + b) * T(0.5); }
 template<typename T> constexpr Point3_<T> Mid(const Point3_<T>& a, const Point3_<T>& b, T w)                         { return a + (b - a) * w; }
-template<typename T> constexpr Point3_<T> Length(const Point3_<T>& p, T l)                                           { T q = max(p.Length(), p.AbsMax()); return q ? p * l / q : p; }
-template<typename T> constexpr Point3_<T> UnitVector(const Point3_<T>& p)                                            { return Length(p, (T) 1.0); }
+template<typename T> inline    Point3_<T> Length(const Point3_<T>& p, T l)                                           { Point3_<T> n = p.Normalized(); return n.IsNullInstance() ? Point3_<T>(Null) : n * l; }
+template<typename T> inline    Point3_<T> UnitVector(const Point3_<T>& p)                                            { return p.Normalized(); }
 template<typename T> constexpr T          DotProduct(const Point3_<T>& a, const Point3_<T>& b)                       { return a ^ b; }
 template<typename T> constexpr Point3_<T> CrossProduct(const Point3_<T>& a, const Point3_<T>& b)                     { return a % b; }
 template<typename T> constexpr T          Determinant(const Point3_<T>& a, const Point3_<T>& b, const Point3_<T>& c) { return (a % b) ^ c; }
-template<typename T> constexpr Point3_<T> Normal(const Point3_<T>& a, const Point3_<T>& b)                           { return (a % b).Normalized(); }
-template<typename T> constexpr Point3_<T> Normal(const Point3_<T>& a, const Point3_<T>& b, const Point3_<T>& c)      { return ((b - a) % (c - a)).Normalized(); }
-template<typename T> constexpr Point3_<T> Orthogonal(const Point3_<T>& p, const Point3_<T>& against)                 { return p - against * ((p ^ against) / against.Squared()); }
-template<typename T> constexpr Point3_<T> Orthonormal(const Point3_<T>& p, const Point3_<T>& against)                { return UnitVector(Orthogonal(p, against)); }
+template<typename T> inline    Point3_<T> Normal(const Point3_<T>& a, const Point3_<T>& b)                           { return (a % b).Normalized(); }
+template<typename T> inline    Point3_<T> Normal(const Point3_<T>& a, const Point3_<T>& b, const Point3_<T>& c)      { return ((b - a) % (c - a)).Normalized(); }
+template<typename T> inline    Point3_<T> Orthogonal(const Point3_<T>& p, const Point3_<T>& against)                 { if(p.IsNullInstance() || against.IsNullInstance()) return Null; T sq = against.Squared(); return (sq > T(0) && IsFin(sq)) ? p - against * ((p ^ against) / sq) : Point3_<T>(Null); }
+template<typename T> inline    Point3_<T> Orthonormal(const Point3_<T>& p, const Point3_<T>& against)                { return UnitVector(Orthogonal(p, against)); }
 
 template<typename T> // Fuzzy comparison
 bool IsEpsqual(const Point3_<T>& p1, const Point3_<T>& p2, T epsilon = std::numeric_limits<T>::epsilon())
@@ -246,8 +281,8 @@ struct Point4_ : Moveable<Point4_<T>> {
 
     Point4_() : x(0), y(0), z(0), w(0) {}
     Point4_(T x, T y, T z, T w) : x(x), y(y), z(z), w(w)           {}
-    Point4_(Pointf p, T z, T w) : x(p.x), y(p.y), z(z), w(w)       {}
-    Point4_(Pointf p) : Point4_(p, 0, 0)                           {}
+    Point4_(Point_<T> p, T z, T w) : x(p.x), y(p.y), z(z), w(w)    {}
+    Point4_(Point_<T> p) : Point4_(p, 0, 0)                        {}
     Point4_(Point3_<T> p, T w) : x(p.x), y(p.y), z(p.z), w(w)      {}
     Point4_(Point3_<T> p): Point4_(p, 0)                           {}
     Point4_(const Nuller&)                                         { x = y = z = w = Null; }
@@ -259,9 +294,9 @@ struct Point4_ : Moveable<Point4_<T>> {
     bool           IsNullInstance() const                          { return UPP::IsNull(x); }
 
     Pointf         ToPointf() const                                { return Pointf(x, y); }
-    Pointf         ToPointfAffine() const                          { return z ? Pointf(x / z, y / z) : Null; }
+    Pointf         ToPointfAffine() const                          { return !IsNullInstance() && z ? Pointf(x / z, y / z) : Null; }
     Point3_<T>     ToPoint3D() const                               { return Point3_<T>(x, y, z); }
-    Point3_<T>     ToPoint3DAffine() const                         { return w ? Point3_<T>(x / w, y / w, z / w) : Null; }
+    Point3_<T>     ToPoint3DAffine() const                         { return !IsNullInstance() && w ? Point3_<T>(x / w, y / w, z / w) : Null; }
 
     void           Offset(T dx, T dy, T dz, T dw)                  { x += dx; y += dy; z += dz; w += dw; }
     Point4_        Offseted(T dx, T dy, T dz, T dw)  const         { return Point4_(x + dx, y + dy, z + dz, w + dw); }
@@ -270,10 +305,10 @@ struct Point4_ : Moveable<Point4_<T>> {
 
     T              Length() const                                  { return sqrt(x * x + y * y + z * z + w * w); }
 
-    bool           IsUnit() const                                  { return Squared() - 1.0 <= std::numeric_limits<T>::epsilon(); }
+    bool           IsUnit() const                                  { return abs(Squared() - T(1)) <= T(4) * std::numeric_limits<T>::epsilon(); }
 
-    void           Normalize()                                     { T l = Length(); if(l) { x /= l; y /= l; z /= l; w /= l; } }
-    Point4_        Normalized() const                              { T l = Length(); return l ? Point4_(x / l, y / l, z / l, w / l) : Null; }
+    Point4_&       Normalize();
+    Point4_        Normalized() const;
 
     Point4_        FarthestAxis() const;
     int            FarthestAxisIndex() const;
@@ -285,7 +320,8 @@ struct Point4_ : Moveable<Point4_<T>> {
 
     Point4_&       operator=(const Point_<T>& p)                   { x = p.x; y = p.y; z = 0; w = 0;  return *this;  }
     Point4_&       operator=(const Point3_<T>& p)                  { x = p.x; y = p.y; z = p.z; w = 0; return *this; }
-
+    Point4_&       operator=(const Nuller&)                        { SetNull(); return *this; }
+    
     Point4_&       operator+=(const Point4_& p)                    { x += p.x;  y += p.y;  z += p.z; w += p.w; return *this; }
     Point4_&       operator+=(T t)                                 { x += t;    y += t;    z += t;   w += t;   return *this; }
     Point4_&       operator-=(const Point4_& p)                    { x -= p.x;  y -= p.y;  z -= p.z; w -= p.w; return *this; }
@@ -356,6 +392,38 @@ struct Point4_ : Moveable<Point4_<T>> {
 };
 
 template<typename T>
+Point4_<T>& Point4_<T>::Normalize()
+{
+    if(IsNullInstance())
+        return *this;
+    T m = AbsMax();
+    if(m > T(0) && IsFin(m)) {
+        T sx = x / m, sy = y / m, sz = z / m, sw = w / m;
+        T l = sqrt(sx * sx + sy * sy + sz * sz + sw * sw);
+        if(l > T(0) && IsFin(l)) {
+            x = sx / l;
+            y = sy / l;
+            z = sz / l;
+            w = sw / l;
+        }
+    }
+    return *this;
+}
+
+template<typename T>
+Point4_<T> Point4_<T>::Normalized() const
+{
+    if(IsNullInstance())
+        return Null;
+    T m = AbsMax();
+    if(m == T(0) || !IsFin(m))
+        return Null;
+    T sx = x / m, sy = y / m, sz = z / m, sw = w / m;
+    T l = sqrt(sx * sx + sy * sy + sz * sz + sw * sw);
+    return (l > T(0) && IsFin(l)) ? Point4_(sx / l, sy / l, sz / l, sw / l) : Null;
+}
+
+template<typename T>
 Point4_<T> Point4_<T>::FarthestAxis() const
 {
     if(IsZero() || IsNullInstance())
@@ -400,13 +468,13 @@ int Point4_<T>::FarthestAxisIndex() const
     return is_y * 1 + is_z * 2 + is_w * 3;
 }
 
-template<typename T> constexpr Point4_<T> Mid(const Point4_<T>& a, const Point4_<T>& b)                              { return (a + b) * (T) 0.5; }
+template<typename T> constexpr Point4_<T> Mid(const Point4_<T>& a, const Point4_<T>& b)                              { return (a + b) * T(0.5); }
 template<typename T> constexpr Point4_<T> Mid(const Point4_<T>& a, const Point4_<T>& b, T w)                         { return a + (b - a) * w; }
-template<typename T> constexpr Point4_<T> Length(const Point4_<T>& p, T l)                                           { T q = max(p.Length(), p.AbsMax()); return q ? p * l / q : p; }
-template<typename T> constexpr Point4_<T> UnitVector(const Point4_<T>& p)                                            { return Length(p, (T) 1.0); }
+template<typename T> inline    Point4_<T> Length(const Point4_<T>& p, T l)                                           { Point4_<T> n = p.Normalized(); return n.IsNullInstance() ? Point4_<T>(Null) : n * l; }
+template<typename T> inline    Point4_<T> UnitVector(const Point4_<T>& p)                                            { return p.Normalized(); }
 template<typename T> constexpr T          DotProduct(const Point4_<T>& a, const Point4_<T>& b)                       { return a ^ b; }
-template<typename T> constexpr Point4_<T> Orthogonal(const Point4_<T>& p, const Point4_<T>& against)                 { return p - against * ((p ^ against) / against.Squared()); }
-template<typename T> constexpr Point4_<T> Orthonormal(const Point4_<T>& p, const Point4_<T>& against)                { return UnitVector(Orthogonal(p, against)); }
+template<typename T> inline    Point4_<T> Orthogonal(const Point4_<T>& p, const Point4_<T>& against)                 { if(p.IsNullInstance() || against.IsNullInstance()) return Null; T sq = against.Squared(); return (sq > T(0) && IsFin(sq)) ? p - against * ((p ^ against) / sq) : Point4_<T>(Null); }
+template<typename T> inline    Point4_<T> Orthonormal(const Point4_<T>& p, const Point4_<T>& against)                { return UnitVector(Orthogonal(p, against)); }
 
 template<typename T> // Fuzzy comparison
 bool IsEpsqual(const Point4_<T>& p1, const Point4_<T>& p2, T epsilon = std::numeric_limits<T>::epsilon())
@@ -489,16 +557,33 @@ struct Box3_ : Moveable<Box3_<T>> {
     Box3_          Deflated(T dx, T dy, T dz) const                { return { lo + Point3_<T>(dx, dy, dz), hi - Point3_<T>( dx, dy, dz) };  }
     Box3_          Deflated(const Point3_<T>& p) const             { return { lo + p, hi - p }; }
 
-    void           Expand(const Point3_<T>& p)                     { lo = min(lo, p); hi = max(hi, p); }
-    void           Expand(const Box3_& box)                        { Expand(box.lo); Expand(box.hi);   }
+    void           Expand(const Point3_<T>& p)
+    {
+        if(IsNull(p))
+            return;
+        if(IsNullInstance()) {
+            lo = hi = p;
+            return;
+        }
+        lo = min(lo, p);
+        hi = max(hi, p);
+    }
+
+    void           Expand(const Box3_& box)
+    {
+        if(IsNull(box))
+            return;
+        Expand(box.lo);
+        Expand(box.hi);
+    }
 
     Box3_          Expanded(const Point3_<T>& p) const             { Box3_ b(lo, hi); b.Expand(p); return b;   }
     Box3_          Expanded(const Box3_& box) const                { Box3_ b(lo, hi); b.Expand(box); return b; }
 
-    bool           Contains(const Point3_<T>& p) const             { return p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y && p.z >= lo.z && p.z <= hi.z; }
-    bool           Contains(const Box3_& box) const                { return Contains(box.lo) && Contains(box.hi); }
+    bool           Contains(const Point3_<T>& p) const             { return !IsNullInstance() && !IsNull(p) && p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y && p.z >= lo.z && p.z <= hi.z; }
+    bool           Contains(const Box3_& box) const                { return !IsNullInstance() && !box.IsNullInstance() && Contains(box.lo) && Contains(box.hi); }
 
-    bool           Intersects(const Box3_& box) const              { return !(box.hi.x < lo.x || box.lo.x > hi.x || box.hi.y < lo.y || box.lo.y > hi.y || box.hi.z < lo.z || box.lo.z > hi.z); }
+    bool           Intersects(const Box3_& box) const              { return !IsNullInstance() && !box.IsNullInstance() && !(box.hi.x < lo.x || box.lo.x > hi.x || box.hi.y < lo.y || box.lo.y > hi.y || box.hi.z < lo.z || box.lo.z > hi.z); }
 
     bool           Intersects(const Ray3_<T>& ray, T maxdist = std::numeric_limits<T>::max()) const         { return ray.Intersects(*this, maxdist); }
     typename Ray3_<T>::Hit Intersect(const Ray3_<T>& ray, T maxdist = std::numeric_limits<T>::max()) const  { return ray.Intersect(*this, maxdist);  }
@@ -554,7 +639,7 @@ struct Box3_ : Moveable<Box3_<T>> {
     operator       Value() const                                   { return FitsSvoValue<Box3_>() ? SvoToValue(*this) : RichToValue(*this); }
     Box3_(const  Value& src)                                       { *this = src.Get<Box3_>(); }
 
-    operator       Ref() const                                     { return AsRef(*this); }
+    operator       Ref()                                           { return AsRef(*this); }
 
     void           Serialize(Stream& s)                            { s % lo % hi; }
     void           Jsonize(JsonIO& jio)                            { jio("lo_x", lo.x)("lo_y", lo.y)("lo_z", lo.z)("hi_x", hi.x)("hi_y", hi.y)("hi_z", hi.z); }
@@ -617,7 +702,7 @@ struct Matrix4_ : Moveable<Matrix4_<T>> {
     bool               IsIdentity() const;
     bool               IsZero() const                                          { return x.IsZero() && y.IsZero() && z.IsZero() && w.IsZero(); }
     bool               IsNullInstance() const                                  { return IsNull(w); }
-    bool               IsAffine() const                                        { return w.w == 1 && w.x == 0 && w.y == 0 && w.z == 0; }
+    bool               IsAffine() const                                        { return w.w == 1 && x.w == 0 && y.w == 0 && z.w == 0; }
 
     static Matrix4_    Translation(const Point3_<T>& p);
     static Matrix4_    Translation(T x, T y, T z);
@@ -632,7 +717,9 @@ struct Matrix4_ : Moveable<Matrix4_<T>> {
     static Matrix4_    Rotation(const Point3_<T>& axis, T angle);
     static Matrix4_    Rotation(T ax, T ay, T az, T angle);
     static Matrix4_    Perspective(T fov, T aspectratio, T fnear, T ffar);
+    static Matrix4_    Frustum(T left, T right, T bottom, T top, T fnear, T ffar);
     static Matrix4_    Frustum(const Rect_<T>& view, T fnear, T ffar);
+    static Matrix4_    Orthographic(T left, T right, T bottom, T top, T fnear, T ffar);
     static Matrix4_    Orthographic(const Rect_<T>& view, T fnear, T ffar);
     static Matrix4_    Isometric(Rect_<T> r, T fnear, T ffar);
     static Matrix4_    Isometric(T zoom, T aspectratio, T fnear, T ffar);
@@ -649,8 +736,8 @@ struct Matrix4_ : Moveable<Matrix4_<T>> {
 
     void               Serialize(Stream& s)                                    { s % x % y % z % w; }
     void               Jsonize(JsonIO& jio)                                    { jio("rx", x)("ry", y)("rz", z)("rw", w); }
-    void               Xmlize(XmlIO& xio)                                      { xio.Attr("rx", x).Attr("ry", y).Attr("rz", z).Attr("rw", w); }
-
+    void               Xmlize(XmlIO& xio)                                      { xio("rx", x)("ry", y)("rz", z)("rw", w); }
+    
     String             ToString() const                                        { String s; s << "rx: " << x << '\n' << "ry: " << y << '\n' << "rz: " << z << '\n' << "rw: " << w; return s; }
 
 };
@@ -733,9 +820,11 @@ template<typename T>
 Matrix4_<T> Matrix4_<T>::Rotation(const Point3_<T>& axis, T angle)
 {
     Point3_<T> ax = axis.Normalized();
+    if(ax.IsNullInstance())
+        return Identity();
     T c = cos(angle);
     T s = sin(angle);
-    T t = 1.0 - c;
+    T t = T(1) - c;
     T x = ax.x, y = ax.y, z = ax.z;
     return Matrix4_<T>(
         t * x * x + c, t * x * y + s * z, t * x * z - s * y, 0,
@@ -753,18 +842,41 @@ Matrix4_<T> Matrix4_<T>::Rotation(T ax, T ay, T az, T angle)
 template<typename T>
 Matrix4_<T> Matrix4_<T>::Perspective(T fov, T aspectratio, T fnear, T ffar)
 {
-    if(aspectratio == 0 || fnear <= 0 || fnear == ffar)
-        return Identity();
+    if(fov <= T(0) || fov >= T(M_PI) || aspectratio <= T(0) || fnear <= T(0) || ffar <= T(0) || fnear == ffar)
+        return Null;
 
-    T f = static_cast<T>(1.0) / tan(fov * static_cast<T>(0.5));
+    T f = T(1) / tan(fov * T(0.5));
     T depth = ffar - fnear;
 
     Matrix4_<T> m = Zero();
     m.x.x = f / aspectratio;
     m.y.y = f;
-    m.z.z = ffar / depth;
-    m.z.w = 1.0;
-    m.w.z = -fnear * ffar / depth;
+    m.z.z = -(ffar + fnear) / depth;
+    m.z.w = -T(1);
+    m.w.z = -(T(2) * fnear * ffar) / depth;
+
+    return m;
+}
+
+template<typename T>
+Matrix4_<T> Matrix4_<T>::Frustum(T left, T right, T bottom, T top, T fnear, T ffar)
+{
+    T w = right - left;
+    T h = top - bottom;
+    if(w == T(0) || h == T(0) || fnear <= T(0) || ffar <= T(0) || fnear == ffar)
+        return Null;
+
+    T clip = ffar - fnear;
+
+    Matrix4_<T> m = Zero();
+
+    m.x.x = (T(2) * fnear) / w;
+    m.y.y = (T(2) * fnear) / h;
+    m.z.x = (left + right) / w;
+    m.z.y = (bottom + top) / h;
+    m.z.z = -(ffar + fnear) / clip;
+    m.z.w = -T(1);
+    m.w.z = -(T(2) * fnear * ffar) / clip;
 
     return m;
 }
@@ -772,22 +884,29 @@ Matrix4_<T> Matrix4_<T>::Perspective(T fov, T aspectratio, T fnear, T ffar)
 template<typename T>
 Matrix4_<T> Matrix4_<T>::Frustum(const Rect_<T>& view, T fnear, T ffar)
 {
-    if(view.IsEmpty() || fnear <= 0 || ffar <= 0 || fnear == ffar)
+    if(view.IsEmpty())
+        return Null;
+    return Frustum(view.left, view.right, view.top, view.bottom, fnear, ffar);
+}
+
+template<typename T>
+Matrix4_<T> Matrix4_<T>::Orthographic(T left, T right, T bottom, T top, T fnear, T ffar)
+{
+    T w = right - left;
+    T h = top - bottom;
+    if(w == T(0) || h == T(0) || fnear == ffar)
         return Null;
 
-    T w = view.Width();
-    T h = view.Height();
     T clip = ffar - fnear;
 
-    Matrix4_<T> m = Zero();
+    Matrix4_<T> m = Identity();
 
-    m.x.x = (2.0 * fnear) / w;
-    m.y.y = (2.0 * fnear) / h;
-    m.z.x = (view.left + view.right) / w;
-    m.z.y = (view.top + view.bottom) / h;
-    m.z.z = ffar / clip;
-    m.z.w = 1.0;
-    m.w.z = -fnear * ffar / clip;
+    m.x.x = T(2) / w;
+    m.w.x = -(left + right) / w;
+    m.y.y = T(2) / h;
+    m.w.y = -(bottom + top) / h;
+    m.z.z = -T(2) / clip;
+    m.w.z = -(ffar + fnear) / clip;
 
     return m;
 }
@@ -795,64 +914,62 @@ Matrix4_<T> Matrix4_<T>::Frustum(const Rect_<T>& view, T fnear, T ffar)
 template<typename T>
 Matrix4_<T> Matrix4_<T>::Orthographic(const Rect_<T>& view, T fnear, T ffar)
 {
-    if(view.IsEmpty() || fnear == ffar)
+    if(view.IsEmpty())
         return Null;
-
-    T w = view.Width();
-    T h = view.Height();
-    T clip = ffar - fnear;
-
-    Matrix4_<T> m = Identity();
-
-    m.x.x = 2.0 / w;
-    m.w.x = -(view.left + view.right) / w;
-    m.y.y = 2.0 / h;
-    m.w.y = -(view.top + view.bottom) / h;
-    m.z.z = 2.0 / clip;
-    m.w.z = -(ffar + fnear) / clip;
-
-    return m;
+    return Orthographic(view.left, view.right, view.top, view.bottom, fnear, ffar);
 }
 
 template<typename T>
 Matrix4_<T> Matrix4_<T>::Isometric(Rect_<T> r, T fnear, T ffar)
 {
     Matrix4_ m = Orthographic(r, fnear, ffar);
-    return !m.IsNullInstance()
-          ? (RotationY(-T(45.0) * T(M_PI / 180.0)) * RotationX(T(35.264) * T(M_PI / 180.0))) * m : Null;
+    if(m.IsNullInstance())
+        return Null;
+    T px = atan(T(1) / sqrt(T(2)));
+    T py = -atan(T(1));
+    return (RotationY(py) * RotationX(px)) * m;
 }
 
-template <typename T>
+template<typename T>
 Matrix4_<T> Matrix4_<T>::Isometric(T zoom, T aspectratio, T fnear, T ffar)
 {
+    if(zoom <= T(0) || aspectratio <= T(0) || fnear == ffar)
+        return Null;
     T hcx = zoom;
     T hcy = zoom / aspectratio;
-
-    return Isometric(Rect_<T>(-hcx, -hcy, hcx, hcy), fnear, ffar);
+    T px = atan(T(1) / sqrt(T(2)));
+    T py = -atan(T(1));
+    return (RotationY(py) * RotationX(px)) * Orthographic(-hcx, hcx, -hcy, hcy, fnear, ffar);
 }
 
 template<typename T>
 Matrix4_<T> Matrix4_<T>::LookAt(const Point3_<T>& eye, const Point3_<T>& center, const Point3_<T>& up)
 {
-    Point3_<T> fwd    = (center - eye).Normalized();
-    Point3_<T> right  = CrossProduct(up, fwd).Normalized();
-    Point3_<T> new_up = CrossProduct(fwd, right);
+    if(IsNull(eye) || IsNull(center) || IsNull(up))
+        return Null;
+    Point3_<T> fwd = (center - eye).Normalized();
+    if(fwd.IsNullInstance())
+        return Null;
+    Point3_<T> right = CrossProduct(fwd, up).Normalized();
+    if(right.IsNullInstance())
+        return Null;
+    Point3_<T> new_up = CrossProduct(right, fwd);
 
     Matrix4_<T> m = Identity();
 
     m.x.x = right.x;
-    m.x.y = right.y;
-    m.x.z = right.z;
-    m.y.x = new_up.x;
+    m.x.y = new_up.x;
+    m.x.z = -fwd.x;
+    m.y.x = right.y;
     m.y.y = new_up.y;
-    m.y.z = new_up.z;
-    m.z.x = fwd.x;
-    m.z.y = fwd.y;
-    m.z.z = fwd.z;
+    m.y.z = -fwd.y;
+    m.z.x = right.z;
+    m.z.y = new_up.z;
+    m.z.z = -fwd.z;
 
     m.w.x = -DotProduct(right, eye);
     m.w.y = -DotProduct(new_up, eye);
-    m.w.z = -DotProduct(fwd, eye);
+    m.w.z = DotProduct(fwd, eye);
 
     return m;
 }
@@ -878,53 +995,66 @@ T Matrix4_<T>::Determinant() const
 template<typename T>
 Matrix4_<T> Matrix4_<T>::Inverse() const
 {
-    T d = Determinant();
-    if(abs(d) < std::numeric_limits<T>::epsilon())
+    if(IsNullInstance())
         return Null;
-    d = 1 / d;
+    bool aff = IsAffine();
+    T sx = x.AbsMax(), sy = y.AbsMax(), sz = z.AbsMax();
+    T sw = aff ? T(1) : w.AbsMax();
+    if(sx == T(0) || sy == T(0) || sz == T(0) || sw == T(0)
+       || !IsFin(sx) || !IsFin(sy) || !IsFin(sz) || !IsFin(sw))
+        return Null;
+    Matrix4_<T> r(x / sx, y / sy, z / sz, w / sw);
+    T d = r.Determinant();
+    T scale = aff
+        ? r.x.ToPoint3D().Length() * r.y.ToPoint3D().Length() * r.z.ToPoint3D().Length()
+        : r.x.Length() * r.y.Length() * r.z.Length() * r.w.Length();
+    if(scale == T(0) || !IsFin(d) || abs(d) <= std::numeric_limits<T>::epsilon() * scale)
+        return Null;
+    d = T(1) / d;
+    T dx = d / sx, dy = d / sy, dz = d / sz, dw = d / sw;
 
     // Compute cofactors using 2x2 determinants (cache)
-    T A2323 = z.z * w.w - z.w * w.z;
-    T A1323 = z.y * w.w - z.w * w.y;
-    T A1223 = z.y * w.z - z.z * w.y;
-    T A0323 = z.x * w.w - z.w * w.x;
-    T A0223 = z.x * w.z - z.z * w.x;
-    T A0123 = z.x * w.y - z.y * w.x;
+    T A2323 = r.z.z * r.w.w - r.z.w * r.w.z;
+    T A1323 = r.z.y * r.w.w - r.z.w * r.w.y;
+    T A1223 = r.z.y * r.w.z - r.z.z * r.w.y;
+    T A0323 = r.z.x * r.w.w - r.z.w * r.w.x;
+    T A0223 = r.z.x * r.w.z - r.z.z * r.w.x;
+    T A0123 = r.z.x * r.w.y - r.z.y * r.w.x;
 
-    T A2313 = y.z * w.w - y.w * w.z;
-    T A1313 = y.y * w.w - y.w * w.y;
-    T A1213 = y.y * w.z - y.z * w.y;
-    T A0313 = y.x * w.w - y.w * w.x;
-    T A0213 = y.x * w.z - y.z * w.x;
-    T A0113 = y.x * w.y - y.y * w.x;
+    T A2313 = r.y.z * r.w.w - r.y.w * r.w.z;
+    T A1313 = r.y.y * r.w.w - r.y.w * r.w.y;
+    T A1213 = r.y.y * r.w.z - r.y.z * r.w.y;
+    T A0313 = r.y.x * r.w.w - r.y.w * r.w.x;
+    T A0213 = r.y.x * r.w.z - r.y.z * r.w.x;
+    T A0113 = r.y.x * r.w.y - r.y.y * r.w.x;
 
-    T A2303 = y.z * z.w - y.w * z.z;
-    T A1303 = y.y * z.w - y.w * z.y;
-    T A1203 = y.y * z.z - y.z * z.y;
-    T A0303 = y.x * z.w - y.w * z.x;
-    T A0203 = y.x * z.z - y.z * z.x;
-    T A0103 = y.x * z.y - y.y * z.x;
+    T A2303 = r.y.z * r.z.w - r.y.w * r.z.z;
+    T A1303 = r.y.y * r.z.w - r.y.w * r.z.y;
+    T A1203 = r.y.y * r.z.z - r.y.z * r.z.y;
+    T A0303 = r.y.x * r.z.w - r.y.w * r.z.x;
+    T A0203 = r.y.x * r.z.z - r.y.z * r.z.x;
+    T A0103 = r.y.x * r.z.y - r.y.y * r.z.x;
 
     Matrix4_<T> m;
-    m.x.x =  (y.y * A2323 - y.z * A1323 + y.w * A1223) * d;
-    m.x.y = -(x.y * A2323 - x.z * A1323 + x.w * A1223) * d;
-    m.x.z =  (x.y * A2313 - x.z * A1313 + x.w * A1213) * d;
-    m.x.w = -(x.y * A2303 - x.z * A1303 + x.w * A1203) * d;
+    m.x.x =  (r.y.y * A2323 - r.y.z * A1323 + r.y.w * A1223) * dx;
+    m.x.y = -(r.x.y * A2323 - r.x.z * A1323 + r.x.w * A1223) * dy;
+    m.x.z =  (r.x.y * A2313 - r.x.z * A1313 + r.x.w * A1213) * dz;
+    m.x.w = -(r.x.y * A2303 - r.x.z * A1303 + r.x.w * A1203) * dw;
 
-    m.y.x = -(y.x * A2323 - y.z * A0323 + y.w * A0223) * d;
-    m.y.y =  (x.x * A2323 - x.z * A0323 + x.w * A0223) * d;
-    m.y.z = -(x.x * A2313 - x.z * A0313 + x.w * A0213) * d;
-    m.y.w =  (x.x * A2303 - x.z * A0303 + x.w * A0203) * d;
+    m.y.x = -(r.y.x * A2323 - r.y.z * A0323 + r.y.w * A0223) * dx;
+    m.y.y =  (r.x.x * A2323 - r.x.z * A0323 + r.x.w * A0223) * dy;
+    m.y.z = -(r.x.x * A2313 - r.x.z * A0313 + r.x.w * A0213) * dz;
+    m.y.w =  (r.x.x * A2303 - r.x.z * A0303 + r.x.w * A0203) * dw;
 
-    m.z.x =  (y.x * A1323 - y.y * A0323 + y.w * A0123) * d;
-    m.z.y = -(x.x * A1323 - x.y * A0323 + x.w * A0123) * d;
-    m.z.z =  (x.x * A1313 - x.y * A0313 + x.w * A0113) * d;
-    m.z.w = -(x.x * A1303 - x.y * A0303 + x.w * A0103) * d;
+    m.z.x =  (r.y.x * A1323 - r.y.y * A0323 + r.y.w * A0123) * dx;
+    m.z.y = -(r.x.x * A1323 - r.x.y * A0323 + r.x.w * A0123) * dy;
+    m.z.z =  (r.x.x * A1313 - r.x.y * A0313 + r.x.w * A0113) * dz;
+    m.z.w = -(r.x.x * A1303 - r.x.y * A0303 + r.x.w * A0103) * dw;
 
-    m.w.x = -(y.x * A1223 - y.y * A0223 + y.z * A0123) * d;
-    m.w.y =  (x.x * A1223 - x.y * A0223 + x.z * A0123) * d;
-    m.w.z = -(x.x * A1213 - x.y * A0213 + x.z * A0113) * d;
-    m.w.w =  (x.x * A1203 - x.y * A0203 + x.z * A0103) * d;
+    m.w.x = -(r.y.x * A1223 - r.y.y * A0223 + r.y.z * A0123) * dx;
+    m.w.y =  (r.x.x * A1223 - r.x.y * A0223 + r.x.z * A0123) * dy;
+    m.w.z = -(r.x.x * A1213 - r.x.y * A0213 + r.x.z * A0113) * dz;
+    m.w.w =  (r.x.x * A1203 - r.x.y * A0203 + r.x.z * A0103) * dw;
 
     return m;
 }
@@ -932,7 +1062,14 @@ Matrix4_<T> Matrix4_<T>::Inverse() const
 template<typename T> // Works only with rotation and translation matrices.
 Matrix4_<T> Matrix4_<T>::FastInverse() const
 {
-    return Matrix4_<T>(x.x, y.x, z.x, -x.w, x.y, y.y, z.y, -y.w, x.z, y.z, z.z, -z.w, 0, 0, 0, 1);
+    if(IsNullInstance())
+        return Null;
+    return Matrix4_<T>(x.x, y.x, z.x, 0,
+                       x.y, y.y, z.y, 0,
+                       x.z, y.z, z.z, 0,
+                       -(w.x * x.x + w.y * x.y + w.z * x.z),
+                       -(w.x * y.x + w.y * y.y + w.z * y.z),
+                       -(w.x * z.x + w.y * z.y + w.z * z.z), 1);
 }
 
 template<typename T>
@@ -970,7 +1107,10 @@ Matrix4_<T>& operator*=(Matrix4_<T>& m1, const Matrix4_<T>& m2)
 template<typename T>
 Matrix4_<T> operator/(const Matrix4_<T>& m1, const Matrix4_<T>& m2)
 {
-    return m1 * m2.Inverse();
+    if(IsNull(m1) || IsNull(m2))
+        return Null;
+    Matrix4_<T> inv = m2.Inverse();
+    return inv.IsNullInstance() ? Matrix4_<T>(Null) : m1 * inv;
 }
 
 template<typename T>
@@ -986,7 +1126,7 @@ Point4_<T> operator*(const Point4_<T>& p, const Matrix4_<T>& m)
 }
 
 template<typename T>
-Matrix4_<T> operator*=(Point4_<T>& p, const Matrix4_<T>& m)
+Point4_<T>& operator*=(Point4_<T>& p, const Matrix4_<T>& m)
 {
     return p = p * m;
 }
@@ -1003,7 +1143,7 @@ Point3_<T> operator*(const Point3_<T>& p, const Matrix4_<T>& m)
 
 
 template<typename T>
-Matrix4_<T> operator*=(Point3_<T>& p, const Matrix4_<T>& m)
+Point3_<T>& operator*=(Point3_<T>& p, const Matrix4_<T>& m)
 {
     return p = p * m;
 }
@@ -1022,10 +1162,10 @@ Box3_<T> operator*(const Box3_<T>& box, const Matrix4_<T>& m)
 {
     if(IsNull(box) || IsNull(m))
         return Null;
-    Box3_<T> q;
+    Box3_<T> q(Null);
     for(const Point3_<T>& corner : box.GetCorners())
         q.Expand(corner * m);
-    return q; // AAAB
+    return q; // AABB
 }
 
 template<typename T>
@@ -1037,7 +1177,7 @@ Box3_<T> Transform(const Box3_<T>& box, const Matrix4_<T>& m)
 template<typename T>
 Box3_<T> operator^(const Box3_<T>& box, const Matrix4_<T>& m)
 {
-   if(IsNull(box) || IsNull(m))
+    if(IsNull(box) || IsNull(m))
         return Null;
 
     Point3_<T> center = box.Center();
@@ -1072,7 +1212,7 @@ Box3_<T> OptimizedTransform(const Box3_<T>& box, const Matrix4_<T>& m)
 }
 
 template<typename T>
-Matrix4_<T> operator*=(Point_<T>& p, const Matrix4_<T>& m)
+Point_<T>& operator*=(Point_<T>& p, const Matrix4_<T>& m)
 {
     return p = p * m;
 }
@@ -1140,7 +1280,9 @@ struct Matrix4GL_ : Moveable<Matrix4GL_<T>> {
     static Matrix4GL_    Rotation(const Point3_<T>& axis, T angle);
     static Matrix4GL_    Rotation(T ax, T ay, T az, T angle);
     static Matrix4GL_    Perspective(T fov, T aspectratio, T fnear, T ffar);
+    static Matrix4GL_    Frustum(T left, T right, T bottom, T top, T fnear, T ffar);
     static Matrix4GL_    Frustum(const Rect_<T>& view, T fnear, T ffar);
+    static Matrix4GL_    Orthographic(T left, T right, T bottom, T top, T fnear, T ffar);
     static Matrix4GL_    Orthographic(const Rect_<T>& view, T fnear, T ffar);
     static Matrix4GL_    Isometric(Rect_<T> r, T fnear, T ffar);
     static Matrix4GL_    Isometric(T zoom, T aspectratio, T fnear, T ffar);
@@ -1156,10 +1298,10 @@ struct Matrix4GL_ : Moveable<Matrix4GL_<T>> {
     Point4_<T>           CW() const                                            { return Point4_<T>(x.w, y.w, z.w, w.w); }
 
     void                 Serialize(Stream& s)                                  { s % x % y % z % w; }
-    void                 Jsonize(JsonIO& jio)                                  { jio("rx", x)("ry", y)("rz", z)("rw", w); }
-    void                 Xmlize(XmlIO& xio)                                    { xio.Attr("rx", x).Attr("ry", y).Attr("rz", z).Attr("rw", w); }
+    void                 Jsonize(JsonIO& jio)                                  { jio("cx", x)("cy", y)("cz", z)("cw", w); }
+    void                 Xmlize(XmlIO& xio)                                    { xio("cx", x)("cy", y)("cz", z)("cw", w); }
 
-    String               ToString() const                                      { String s; s << "rx: " << x << '\n' << "ry: " << y << '\n' << "rz: " << z << '\n' << "rw: " << w; return s; }
+    String               ToString() const                                      { String s; s << "cx: " << x << '\n' << "cy: " << y << '\n' << "cz: " << z << '\n' << "cw: " << w; return s; }
 
 };
 
@@ -1228,22 +1370,24 @@ Matrix4GL_<T> Matrix4GL_<T>::RotationZ(T angle)
 template<typename T>
 Matrix4GL_<T> Matrix4GL_<T>::Rotation(const Point3_<T>& angles)
 {
-    return RotationX(angles.x) * RotationY(angles.y) * RotationZ(angles.z);
+    return RotationZ(angles.z) * RotationY(angles.y) * RotationX(angles.x);
 }
 
 template<typename T>
 Matrix4GL_<T> Matrix4GL_<T>::Rotation(T anglex, T angley, T anglez)
 {
-    return RotationX(anglex) * RotationY(angley) * RotationZ(anglez);
+    return RotationZ(anglez) * RotationY(angley) * RotationX(anglex);
 }
 
 template<typename T>
 Matrix4GL_<T> Matrix4GL_<T>::Rotation(const Point3_<T>& axis, T angle)
 {
     Point3_<T> ax = axis.Normalized();
+    if(ax.IsNullInstance())
+        return Identity();
     T c = cos(angle);
     T s = sin(angle);
-    T t = 1.0 - c;
+    T t = T(1) - c;
     T x = ax.x, y = ax.y, z = ax.z;
     return Matrix4GL_<T>(
         t * x * x + c, t * x * y + s * z, t * x * z - s * y, 0,
@@ -1261,18 +1405,41 @@ Matrix4GL_<T> Matrix4GL_<T>::Rotation(T ax, T ay, T az, T angle)
 template<typename T>
 Matrix4GL_<T> Matrix4GL_<T>::Perspective(T fov, T aspectratio, T fnear, T ffar)
 {
-    if(aspectratio == 0 || fnear <= 0 || fnear == ffar)
-        return Identity();
+    if(fov <= T(0) || fov >= T(M_PI) || aspectratio <= T(0) || fnear <= T(0) || ffar <= T(0) || fnear == ffar)
+        return Null;
 
-    T f = static_cast<T>(1.0) / tan(fov * static_cast<T>(0.5));
+    T f = T(1) / tan(fov * T(0.5));
     T depth = ffar - fnear;
 
     Matrix4GL_<T> m = Zero();
     m.x.x = f / aspectratio;
     m.y.y = f;
     m.z.z = -(ffar + fnear) / depth;
-    m.z.w = -1.0;
-    m.w.z = -(2.0 * ffar * fnear) / depth;
+    m.z.w = -T(1);
+    m.w.z = -(T(2) * ffar * fnear) / depth;
+
+    return m;
+}
+
+template<typename T>
+Matrix4GL_<T> Matrix4GL_<T>::Frustum(T left, T right, T bottom, T top, T fnear, T ffar)
+{
+    T w = right - left;
+    T h = top - bottom;
+    if(w == T(0) || h == T(0) || fnear <= T(0) || ffar <= T(0) || fnear == ffar)
+        return Null;
+
+    T clip = ffar - fnear;
+
+    Matrix4GL_<T> m = Zero();
+
+    m.x.x = (T(2) * fnear) / w;
+    m.y.y = (T(2) * fnear) / h;
+    m.z.x = (left + right) / w;
+    m.z.y = (bottom + top) / h;
+    m.z.z = -(ffar + fnear) / clip;
+    m.z.w = -T(1);
+    m.w.z = -(T(2) * ffar * fnear) / clip;
 
     return m;
 }
@@ -1280,22 +1447,29 @@ Matrix4GL_<T> Matrix4GL_<T>::Perspective(T fov, T aspectratio, T fnear, T ffar)
 template<typename T>
 Matrix4GL_<T> Matrix4GL_<T>::Frustum(const Rect_<T>& view, T fnear, T ffar)
 {
-    if(view.IsEmpty() || fnear <= 0 || ffar <= 0 || fnear == ffar)
+    if(view.IsEmpty())
+        return Null;
+    return Frustum(view.left, view.right, view.top, view.bottom, fnear, ffar);
+}
+
+template<typename T>
+Matrix4GL_<T> Matrix4GL_<T>::Orthographic(T left, T right, T bottom, T top, T fnear, T ffar)
+{
+    T w = right - left;
+    T h = top - bottom;
+    if(w == T(0) || h == T(0) || fnear == ffar)
         return Null;
 
-    T w = view.Width();
-    T h = view.Height();
     T clip = ffar - fnear;
 
-    Matrix4GL_<T> m = Zero();
+    Matrix4GL_<T> m = Identity();
 
-    m.x.x = (2.0 * fnear) / w;
-    m.y.y = (2.0 * fnear) / h;
-    m.z.x = (view.left + view.right) / w;
-    m.z.y = (view.top + view.bottom) / h;
-    m.z.z = -(ffar + fnear) / clip;
-    m.z.w = -1.0;
-    m.w.z = -(2.0 * ffar * fnear) / clip;
+    m.x.x = T(2) / w;
+    m.w.x = -(left + right) / w;
+    m.y.y = T(2) / h;
+    m.w.y = -(bottom + top) / h;
+    m.z.z = -T(2) / clip;
+    m.w.z = -(ffar + fnear) / clip;
 
     return m;
 }
@@ -1303,48 +1477,46 @@ Matrix4GL_<T> Matrix4GL_<T>::Frustum(const Rect_<T>& view, T fnear, T ffar)
 template<typename T>
 Matrix4GL_<T> Matrix4GL_<T>::Orthographic(const Rect_<T>& view, T fnear, T ffar)
 {
-    if(view.IsEmpty() || fnear == ffar)
+    if(view.IsEmpty())
         return Null;
-
-    T w = view.Width();
-    T h = view.Height();
-    T clip = ffar - fnear;
-
-    Matrix4GL_<T> m = Identity();
-
-    m.x.x = 2.0 / w;
-    m.w.x = -(view.left + view.right) / w;
-    m.y.y = 2.0 / h;
-    m.w.y = -(view.top + view.bottom) / h;
-    m.z.z = -2.0 / clip;
-    m.w.z = -(ffar + fnear) / clip;
-
-    return m;
+    return Orthographic(view.left, view.right, view.top, view.bottom, fnear, ffar);
 }
 
 template<typename T>
 Matrix4GL_<T> Matrix4GL_<T>::Isometric(Rect_<T> r, T fnear, T ffar)
 {
     Matrix4GL_ m = Orthographic(r, fnear, ffar);
-    return !m.IsNullInstance()
-          ? m * (RotationY(-T(45.0)  *  T(M_PI / 180.0)) * RotationX(T(35.264) *  T(M_PI / 180.0))) : Null;
+    if(m.IsNullInstance())
+        return Null;
+    T px = atan(T(1) / sqrt(T(2)));
+    T py = -atan(T(1));
+    return m * (RotationX(px) * RotationY(py));
 }
 
-template <typename T>
+template<typename T>
 Matrix4GL_<T> Matrix4GL_<T>::Isometric(T zoom, T aspectratio, T fnear, T ffar)
 {
+    if(zoom <= T(0) || aspectratio <= T(0) || fnear == ffar)
+        return Null;
     T hcx = zoom;
     T hcy = zoom / aspectratio;
-
-    return Isometric(Rect_<T>(-hcx, -hcy, hcx, hcy), fnear, ffar);
+    T px = atan(T(1) / sqrt(T(2)));
+    T py = -atan(T(1));
+    return Orthographic(-hcx, hcx, -hcy, hcy, fnear, ffar) * (RotationX(px) * RotationY(py));
 }
 
 template<typename T>
 Matrix4GL_<T> Matrix4GL_<T>::LookAt(const Point3_<T>& eye, const Point3_<T>& center, const Point3_<T>& up)
 {
-    Point3_<T> fwd    = (center - eye).Normalized();
-    Point3_<T> right  = CrossProduct(up, fwd).Normalized();
-    Point3_<T> new_up = CrossProduct(fwd, right);
+    if(IsNull(eye) || IsNull(center) || IsNull(up))
+        return Null;
+    Point3_<T> fwd = (center - eye).Normalized();
+    if(fwd.IsNullInstance())
+        return Null;
+    Point3_<T> right = CrossProduct(fwd, up).Normalized();
+    if(right.IsNullInstance())
+        return Null;
+    Point3_<T> new_up = CrossProduct(right, fwd);
 
     Matrix4GL_<T> m = Identity();
 
@@ -1386,53 +1558,67 @@ T Matrix4GL_<T>::Determinant() const
 template<typename T>
 Matrix4GL_<T> Matrix4GL_<T>::Inverse() const
 {
-    T d = Determinant();
-    if(abs(d) < std::numeric_limits<T>::epsilon())
+    if(IsNullInstance())
         return Null;
-    d = 1 / d;
+    
+    bool aff = IsAffine();
+    T sx = x.AbsMax(), sy = y.AbsMax(), sz = z.AbsMax();
+    T sw = aff ? T(1) : w.AbsMax();
+    if(sx == T(0) || sy == T(0) || sz == T(0) || sw == T(0)
+       || !IsFin(sx) || !IsFin(sy) || !IsFin(sz) || !IsFin(sw))
+        return Null;
+    Matrix4GL_<T> r(x / sx, y / sy, z / sz, w / sw);
+    T d = r.Determinant();
+    T scale = aff
+        ? r.x.ToPoint3D().Length() * r.y.ToPoint3D().Length() * r.z.ToPoint3D().Length()
+        : r.x.Length() * r.y.Length() * r.z.Length() * r.w.Length();
+    if(scale == T(0) || !IsFin(d) || abs(d) <= std::numeric_limits<T>::epsilon() * scale)
+        return Null;
+    d = T(1) / d;
+    T dx = d / sx, dy = d / sy, dz = d / sz, dw = d / sw;
 
     // Compute cofactors using 2x2 determinants (cache)
-    T A2323 = z.z * w.w - z.w * w.z;
-    T A1323 = z.y * w.w - z.w * w.y;
-    T A1223 = z.y * w.z - z.z * w.y;
-    T A0323 = z.x * w.w - z.w * w.x;
-    T A0223 = z.x * w.z - z.z * w.x;
-    T A0123 = z.x * w.y - z.y * w.x;
+    T A2323 = r.z.z * r.w.w - r.z.w * r.w.z;
+    T A1323 = r.z.y * r.w.w - r.z.w * r.w.y;
+    T A1223 = r.z.y * r.w.z - r.z.z * r.w.y;
+    T A0323 = r.z.x * r.w.w - r.z.w * r.w.x;
+    T A0223 = r.z.x * r.w.z - r.z.z * r.w.x;
+    T A0123 = r.z.x * r.w.y - r.z.y * r.w.x;
 
-    T A2313 = y.z * w.w - y.w * w.z;
-    T A1313 = y.y * w.w - y.w * w.y;
-    T A1213 = y.y * w.z - y.z * w.y;
-    T A0313 = y.x * w.w - y.w * w.x;
-    T A0213 = y.x * w.z - y.z * w.x;
-    T A0113 = y.x * w.y - y.y * w.x;
+    T A2313 = r.y.z * r.w.w - r.y.w * r.w.z;
+    T A1313 = r.y.y * r.w.w - r.y.w * r.w.y;
+    T A1213 = r.y.y * r.w.z - r.y.z * r.w.y;
+    T A0313 = r.y.x * r.w.w - r.y.w * r.w.x;
+    T A0213 = r.y.x * r.w.z - r.y.z * r.w.x;
+    T A0113 = r.y.x * r.w.y - r.y.y * r.w.x;
 
-    T A2303 = y.z * z.w - y.w * z.z;
-    T A1303 = y.y * z.w - y.w * z.y;
-    T A1203 = y.y * z.z - y.z * z.y;
-    T A0303 = y.x * z.w - y.w * z.x;
-    T A0203 = y.x * z.z - y.z * z.x;
-    T A0103 = y.x * z.y - y.y * z.x;
+    T A2303 = r.y.z * r.z.w - r.y.w * r.z.z;
+    T A1303 = r.y.y * r.z.w - r.y.w * r.z.y;
+    T A1203 = r.y.y * r.z.z - r.y.z * r.z.y;
+    T A0303 = r.y.x * r.z.w - r.y.w * r.z.x;
+    T A0203 = r.y.x * r.z.z - r.y.z * r.z.x;
+    T A0103 = r.y.x * r.z.y - r.y.y * r.z.x;
 
     Matrix4GL_<T> m;
-    m.x.x =  (y.y * A2323 - y.z * A1323 + y.w * A1223) * d;
-    m.x.y = -(x.y * A2323 - x.z * A1323 + x.w * A1223) * d;
-    m.x.z =  (x.y * A2313 - x.z * A1313 + x.w * A1213) * d;
-    m.x.w = -(x.y * A2303 - x.z * A1303 + x.w * A1203) * d;
+    m.x.x =  (r.y.y * A2323 - r.y.z * A1323 + r.y.w * A1223) * dx;
+    m.x.y = -(r.x.y * A2323 - r.x.z * A1323 + r.x.w * A1223) * dy;
+    m.x.z =  (r.x.y * A2313 - r.x.z * A1313 + r.x.w * A1213) * dz;
+    m.x.w = -(r.x.y * A2303 - r.x.z * A1303 + r.x.w * A1203) * dw;
 
-    m.y.x = -(y.x * A2323 - y.z * A0323 + y.w * A0223) * d;
-    m.y.y =  (x.x * A2323 - x.z * A0323 + x.w * A0223) * d;
-    m.y.z = -(x.x * A2313 - x.z * A0313 + x.w * A0213) * d;
-    m.y.w =  (x.x * A2303 - x.z * A0303 + x.w * A0203) * d;
+    m.y.x = -(r.y.x * A2323 - r.y.z * A0323 + r.y.w * A0223) * dx;
+    m.y.y =  (r.x.x * A2323 - r.x.z * A0323 + r.x.w * A0223) * dy;
+    m.y.z = -(r.x.x * A2313 - r.x.z * A0313 + r.x.w * A0213) * dz;
+    m.y.w =  (r.x.x * A2303 - r.x.z * A0303 + r.x.w * A0203) * dw;
 
-    m.z.x =  (y.x * A1323 - y.y * A0323 + y.w * A0123) * d;
-    m.z.y = -(x.x * A1323 - x.y * A0323 + x.w * A0123) * d;
-    m.z.z =  (x.x * A1313 - x.y * A0313 + x.w * A0113) * d;
-    m.z.w = -(x.x * A1303 - x.y * A0303 + x.w * A0103) * d;
+    m.z.x =  (r.y.x * A1323 - r.y.y * A0323 + r.y.w * A0123) * dx;
+    m.z.y = -(r.x.x * A1323 - r.x.y * A0323 + r.x.w * A0123) * dy;
+    m.z.z =  (r.x.x * A1313 - r.x.y * A0313 + r.x.w * A0113) * dz;
+    m.z.w = -(r.x.x * A1303 - r.x.y * A0303 + r.x.w * A0103) * dw;
 
-    m.w.x = -(y.x * A1223 - y.y * A0223 + y.z * A0123) * d;
-    m.w.y =  (x.x * A1223 - x.y * A0223 + x.z * A0123) * d;
-    m.w.z = -(x.x * A1213 - x.y * A0213 + x.z * A0113) * d;
-    m.w.w =  (x.x * A1203 - x.y * A0203 + x.z * A0103) * d;
+    m.w.x = -(r.y.x * A1223 - r.y.y * A0223 + r.y.z * A0123) * dx;
+    m.w.y =  (r.x.x * A1223 - r.x.y * A0223 + r.x.z * A0123) * dy;
+    m.w.z = -(r.x.x * A1213 - r.x.y * A0213 + r.x.z * A0113) * dz;
+    m.w.w =  (r.x.x * A1203 - r.x.y * A0203 + r.x.z * A0103) * dw;
 
     return m;
 }
@@ -1440,6 +1626,8 @@ Matrix4GL_<T> Matrix4GL_<T>::Inverse() const
 template<typename T> // Works only with rotation and translation matrices.
 Matrix4GL_<T> Matrix4GL_<T>::FastInverse() const
 {
+    if(IsNullInstance())
+        return Null;
     return Matrix4GL_<T>(x.x, y.x, z.x, 0, x.y, y.y, z.y, 0, x.z, y.z, z.z, 0,
                          -(x.x * w.x + x.y * w.y + x.z * w.z),
                          -(y.x * w.x + y.y * w.y + y.z * w.z),
@@ -1481,7 +1669,10 @@ Matrix4GL_<T>& operator*=(Matrix4GL_<T>& m1, const Matrix4GL_<T>& m2)
 template<typename T>
 Matrix4GL_<T> operator/(const Matrix4GL_<T>& m1, const Matrix4GL_<T>& m2)
 {
-    return m1 * m2.Inverse();
+    if(IsNull(m1) || IsNull(m2))
+        return Null;
+    Matrix4GL_<T> inv = m2.Inverse();
+    return inv.IsNullInstance() ? Matrix4GL_<T>(Null) : m1 * inv;
 }
 
 template<typename T>
@@ -1497,7 +1688,7 @@ Point4_<T> operator*(const Point4_<T>& p, const Matrix4GL_<T>& m)
 }
 
 template<typename T>
-Matrix4GL_<T> operator*=(Point4_<T>& p, const Matrix4GL_<T>& m)
+Point4_<T>& operator*=(Point4_<T>& p, const Matrix4GL_<T>& m)
 {
     return p = p * m;
 }
@@ -1514,7 +1705,7 @@ Point3_<T> operator*(const Point3_<T>& p, const Matrix4GL_<T>& m)
 
 
 template<typename T>
-Matrix4GL_<T> operator*=(Point3_<T>& p, const Matrix4GL_<T>& m)
+Point3_<T>& operator*=(Point3_<T>& p, const Matrix4GL_<T>& m)
 {
     return p = p * m;
 }
@@ -1533,10 +1724,10 @@ Box3_<T> operator*(const Box3_<T>& box, const Matrix4GL_<T>& m)
 {
     if(IsNull(box) || IsNull(m))
         return Null;
-    Box3_<T> q;
+    Box3_<T> q(Null);
     for(const Point3_<T>& corner : box.GetCorners())
         q.Expand(corner * m);
-    return q; // AAAB
+    return q; // AABB
 }
 
 template<typename T>
@@ -1548,7 +1739,7 @@ Box3_<T> Transform(const Box3_<T>& box, const Matrix4GL_<T>& m)
 template<typename T>
 Box3_<T> operator^(const Box3_<T>& box, const Matrix4GL_<T>& m)
 {
-   if(IsNull(box) || IsNull(m))
+    if(IsNull(box) || IsNull(m))
         return Null;
 
     Point3_<T> center = box.Center();
@@ -1583,7 +1774,7 @@ Box3_<T> OptimizedTransform(const Box3_<T>& box, const Matrix4GL_<T>& m)
 }
 
 template<typename T>
-Matrix4GL_<T> operator*=(Point_<T>& p, const Matrix4GL_<T>& m)
+Point_<T>& operator*=(Point_<T>& p, const Matrix4GL_<T>& m)
 {
     return p = p * m;
 }
@@ -1663,7 +1854,7 @@ struct Ray3_ : Moveable<Ray3_<T>> {
                 && h1.triangle == h2.triangle;
         }
 
-        hash_t         GetHashValue() const                                 { return CombineHash(hit, distance, point, normal, barycentric, triangle); }
+        hash_t         GetHashValue() const                                 { return CombineHash(hit, distance, point, normal).Do(barycentric).Do(triangle); }
         String         ToString() const                                     { return hit ? Format("[hit: true, dist: %f, point: %s, normal: %s, tri: %d]", distance, point, normal, triangle) : String("[hit: false]"); }
 
         operator       Value() const                                        { return FitsSvoValue<Hit>() ? SvoToValue(*this) : RichToValue(*this); }
@@ -1767,6 +1958,9 @@ typename Ray3_<T>::Hit Ray3_<T>::Hit::Transformed(const Matrix4_<T>& m) const
 
     Hit res = *this;
     res.point = point * m;
+    if(IsNull(res.point))
+        return Null;
+    // Approximate under non-uniform scale; prefer the rayorigin overload when exact distance is required.
     res.distance = distance * (Point4_<T>(normal, 0) * m).ToPoint3D().Length();
 
     Point3_<T> n(
@@ -1774,8 +1968,10 @@ typename Ray3_<T>::Hit Ray3_<T>::Hit::Transformed(const Matrix4_<T>& m) const
         normal ^ inv.y.ToPoint3D(),
         normal ^ inv.z.ToPoint3D()
     );
-    if(n.Squared() > std::numeric_limits<T>::epsilon())
-        res.normal = n.Normalized();
+    Point3_<T> nn = n.Normalized();
+    if(nn.IsNullInstance())
+        return Null;
+    res.normal = nn;
 
     return res;
 }
@@ -1801,6 +1997,9 @@ typename Ray3_<T>::Hit Ray3_<T>::Hit::Transformed(const Matrix4GL_<T>& m) const
 
     Hit res = *this;
     res.point = point * m;
+    if(IsNull(res.point))
+        return Null;
+    // Approximate under non-uniform scale; prefer the rayorigin overload when exact distance is required.
     res.distance = distance * (Point4_<T>(normal, 0) * m).ToPoint3D().Length();
 
     Point3_<T> n(
@@ -1808,8 +2007,10 @@ typename Ray3_<T>::Hit Ray3_<T>::Hit::Transformed(const Matrix4GL_<T>& m) const
         normal ^ inv.y.ToPoint3D(),
         normal ^ inv.z.ToPoint3D()
     );
-    if(n.Squared() > std::numeric_limits<T>::epsilon())
-        res.normal = n.Normalized();
+    Point3_<T> nn = n.Normalized();
+    if(nn.IsNullInstance())
+        return Null;
+    res.normal = nn;
 
     return res;
 }
@@ -1840,7 +2041,7 @@ Ray3_<T> UnProject3_(const Point_<T>& p, const Rect_<T>& viewport, const M& mvp)
     Point4_<T> p1 = Point4_<T>(nx, ny, T(1), T(1)) * inv;
 
     constexpr T eps = std::numeric_limits<T>::epsilon();
-    if(abs(p0.w) <= eps || abs(p1.w) <= eps)
+    if(!IsFin(p0.w) || !IsFin(p1.w) || abs(p0.w) <= eps || abs(p1.w) <= eps)
         return Null;
 
     return Ray3_<T>::FromPoints(
@@ -1952,12 +2153,12 @@ bool Ray3_<T>::IntersectsSphere(const Point3_<T>& center, T radius, T maxdist) c
 template<typename T>
 bool Ray3_<T>::Intersects(const Box3_<T>& box, T& tmin, T& tmax) const
 {
-    if(IsNull(box) || IsNullInstance())
+    constexpr T eps = std::numeric_limits<T>::epsilon();
+    if(IsNull(box) || IsNullInstance() || direction.AbsMax() <= eps)
         return false;
 
     T lo = T(0);
     T hi = std::numeric_limits<T>::max();
-    T eps = std::numeric_limits<T>::epsilon();
 
     auto slab = [&](T o, T d, T blo, T bhi) -> bool {
         if(abs(d) <= eps)
@@ -1992,10 +2193,10 @@ bool Ray3_<T>::Intersects(const Box3_<T>& box, T maxdist) const
 template <typename T>
 typename Ray3_<T>::Hit Ray3_<T>::Intersect(const Box3_<T>& box, T maxdist) const
 {
-    if(IsNullInstance() || IsNull(box) || maxdist < T(0))
+    constexpr T eps = std::numeric_limits<T>::epsilon();
+    if(IsNullInstance() || IsNull(box) || maxdist < T(0) || direction.AbsMax() <= eps)
         return Null;
 
-    constexpr T eps = std::numeric_limits<T>::epsilon();
     T tmin = std::numeric_limits<T>::lowest();
     T tmax = std::numeric_limits<T>::max();
     Point3_<T> nmin(0, 0, 0);
@@ -2049,18 +2250,24 @@ typename Ray3_<T>::Hit Ray3_<T>::Intersect(const Box3_<T>& box, T maxdist) const
 template<typename T>
 typename Ray3_<T>::Hit Ray3_<T>::IntersectTriangle(const Point3_<T>& v0, const Point3_<T>& v1, const Point3_<T>& v2, bool backface, T maxdist) const
 {
+    if(IsNullInstance() || IsNull(v0) || IsNull(v1) || IsNull(v2) || maxdist < T(0))
+        return Null;
     Point3_<T> e1 = v1 - v0;
     Point3_<T> e2 = v2 - v0;
     Point3_<T> pv = direction % e2;
     T det = e1 ^ pv;
     T eps = std::numeric_limits<T>::epsilon();
+    T sc = e1.Length() * e2.Length() * direction.Length();
+    if(sc == T(0))
+        return Null;
+    T de = eps * sc;
 
     if(backface) {
-        if(abs(det) <= eps)
+        if(abs(det) <= de)
             return Null;
     }
     else {
-        if(det <= eps)
+        if(det <= de)
             return Null;
     }
 
@@ -2076,7 +2283,7 @@ typename Ray3_<T>::Hit Ray3_<T>::IntersectTriangle(const Point3_<T>& v0, const P
         return Null;
 
     T dist = (e2 ^ qv) * inv;
-    if(dist <= eps || dist >= maxdist)
+    if(dist <= eps || dist > maxdist)
         return Null;
 
     Hit res;
@@ -2100,12 +2307,15 @@ Ray3_<T> operator*(const Ray3_<T>& ray, const Matrix4_<T>& m)
     if(IsNull(ray) || IsNull(m))
         return Null;
     Point3_<T> orig = ray.origin * m;
+    if(IsNull(orig))
+        return Null;
     Point3_<T> dir = m.IsAffine()
         ? (Point4_<T>(ray.direction, 0) * m).ToPoint3D()
         : ((ray.origin + ray.direction) * m - orig);
-    if(IsNull(orig) || IsNull(dir) || dir.Squared() <= std::numeric_limits<T>::epsilon())
+    Point3_<T> ndir = dir.Normalized();
+    if(ndir.IsNullInstance())
         return Null;
-    return Ray3_<T>(orig, dir.Normalized());
+    return Ray3_<T>(orig, ndir);
 }
 
 template<typename T>
@@ -2126,12 +2336,15 @@ Ray3_<T> operator*(const Ray3_<T>& ray, const Matrix4GL_<T>& m)
     if(IsNull(ray) || IsNull(m))
         return Null;
     Point3_<T> orig = ray.origin * m;
+    if(IsNull(orig))
+        return Null;
     Point3_<T> dir = m.IsAffine()
         ? (Point4_<T>(ray.direction, 0) * m).ToPoint3D()
         : ((ray.origin + ray.direction) * m - orig);
-    if(IsNull(orig) || IsNull(dir) || dir.Squared() <= std::numeric_limits<T>::epsilon())
+    Point3_<T> ndir = dir.Normalized();
+    if(ndir.IsNullInstance())
         return Null;
-    return Ray3_<T>(orig, dir.Normalized());
+    return Ray3_<T>(orig, ndir);
 }
 
 template<typename T>
@@ -2172,7 +2385,8 @@ struct Quaternion_ : Moveable<Quaternion_<T>> {
 
     void               SetFromAxisAngle(const Point3_<T>& axis, T angle);
     T                  Length() const                                          { return sqrt((x * x) + (y * y) + (z * z) + (w * w)); }
-    void               Normalize();
+    Quaternion_<T>&    Normalize();
+    Quaternion_<T>     Normalized() const;
     Quaternion_<T>     Conjugate() const                                       { return Quaternion_<T>(-x, -y, -z, w); }
     Quaternion_<T>     operator*(const Quaternion_<T>& q) const;
     Point3_<T>         Rotate(const Point3_<T>& p) const;
@@ -2182,6 +2396,9 @@ struct Quaternion_ : Moveable<Quaternion_<T>> {
     Matrix4GL_<T>      GetMatrixGL() const;
 
     static Quaternion_<T> Slerp(const Quaternion_<T>& qa, const Quaternion_<T>& qb, T t);
+
+    friend bool        operator==(const Quaternion_& a, const Quaternion_& b)  { return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w; }
+    friend bool        operator!=(const Quaternion_& a, const Quaternion_& b)  { return !(a == b); }
 
     hash_t             GetHashValue() const                                    { return CombineHash(x, y, z, w); }
 
@@ -2203,26 +2420,50 @@ struct Quaternion_ : Moveable<Quaternion_<T>> {
 template<typename T>
 void Quaternion_<T>::SetFromAxisAngle(const Point3_<T>& axis, T angle)
 {
-    T halfa = angle * (T) 0.5;
+    Point3_<T> ax = axis.IsUnit() ? axis : axis.Normalized();
+    if(ax.IsNullInstance()) {
+        Clear();
+        return;
+    }
+    T halfa = angle * T(0.5);
     T sa = sin(halfa);
 
-    x = axis.x * sa;
-    y = axis.y * sa;
-    z = axis.z * sa;
+    x = ax.x * sa;
+    y = ax.y * sa;
+    z = ax.z * sa;
     w = cos(halfa);
 }
 
 template<typename T>
-void Quaternion_<T>::Normalize()
+Quaternion_<T>& Quaternion_<T>::Normalize()
 {
-    T len = Length();
-    if(len > (T) 0.00001) {
-        T invlen = (T) 1 / len;
-        x *= invlen;
-        y *= invlen;
-        z *= invlen;
-        w *= invlen;
+    if(IsNullInstance())
+        return *this;
+    T m = max(max(max(abs(x), abs(y)), abs(z)), abs(w));
+    if(m > T(0) && IsFin(m)) {
+        T sx = x / m, sy = y / m, sz = z / m, sw = w / m;
+        T len = sqrt(sx * sx + sy * sy + sz * sz + sw * sw);
+        if(len > T(0) && IsFin(len)) {
+            x = sx / len;
+            y = sy / len;
+            z = sz / len;
+            w = sw / len;
+        }
     }
+    return *this;
+}
+
+template<typename T>
+Quaternion_<T> Quaternion_<T>::Normalized() const
+{
+    if(IsNullInstance())
+        return Null;
+    T m = max(max(max(abs(x), abs(y)), abs(z)), abs(w));
+    if(m == T(0) || !IsFin(m))
+        return Null;
+    T sx = x / m, sy = y / m, sz = z / m, sw = w / m;
+    T len = sqrt(sx * sx + sy * sy + sz * sz + sw * sw);
+    return (len > T(0) && IsFin(len)) ? Quaternion_<T>(sx / len, sy / len, sz / len, sw / len) : Null;
 }
 
 template<typename T>
@@ -2239,9 +2480,11 @@ Quaternion_<T> Quaternion_<T>::operator*(const Quaternion_<T>& q) const
 template<typename T>
 Point3_<T> Quaternion_<T>::Rotate(const Point3_<T>& p) const
 {
-    T px = (T) p.x;
-    T py = (T) p.y;
-    T pz = (T) p.z;
+    if(IsNullInstance() || p.IsNullInstance())
+        return Null;
+    T px = p.x;
+    T py = p.y;
+    T pz = p.z;
 
     T ix =  (w * px) + (y * pz) - (z * py);
     T iy =  (w * py) + (z * px) - (x * pz);
@@ -2321,6 +2564,8 @@ Matrix4GL_<T> Quaternion_<T>::GetMatrixGL() const
 template<typename T>
 Quaternion_<T> Quaternion_<T>::Slerp(const Quaternion_<T>& qa, const Quaternion_<T>& qb, T t)
 {
+    if(qa.IsNullInstance() || qb.IsNullInstance())
+        return Null;
     Quaternion_<T> qm;
 
     T costh = (qa.x * qb.x) + (qa.y * qb.y) + (qa.z * qb.z) + (qa.w * qb.w);
@@ -2360,8 +2605,13 @@ Quaternion_<T> Quaternion_<T>::Slerp(const Quaternion_<T>& qa, const Quaternion_
 template<typename T> // Fuzzy comparison
 bool IsEpsqual(const Quaternion_<T>& q1, const Quaternion_<T>& q2, T epsilon = std::numeric_limits<T>::epsilon())
 {
-    return IsEpsqual(q1.x, q2.x, epsilon) && IsEpsqual(q1.y, q2.y, epsilon)
-        && IsEpsqual(q1.z, q2.z, epsilon) && IsEpsqual(q1.w, q2.w, epsilon);
+    static_assert(std::is_floating_point<T>::value, "IsEpsqual: T must be a floating-point type");
+
+    const auto Epsqual = [epsilon](T a, T b) {
+        return abs(a - b) <= epsilon * max(T(1), max(abs(a), abs(b)));
+    };
+
+    return Epsqual(q1.x, q2.x) && Epsqual(q1.y, q2.y) && Epsqual(q1.z, q2.z) && Epsqual(q1.w, q2.w);
 }
 
 using Quaternion = Quaternion_<float>;

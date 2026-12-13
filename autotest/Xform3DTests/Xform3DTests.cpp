@@ -2,1303 +2,1112 @@
 
 using namespace Upp;
 
-// Helper function
 template<typename T>
-bool IsEpsqual(T a, T b, T epsilon = std::numeric_limits<T>::epsilon()) {
-	return abs(a - b) <= epsilon * (1 + abs(a) + abs(b));
+typename std::enable_if<std::is_floating_point<T>::value, bool>::type
+IsEpsqual(T a, T b, T epsilon = std::numeric_limits<T>::epsilon())
+{
+	return std::abs(a - b) <= epsilon * max(T(1), max(std::abs(a), std::abs(b)));
 }
 
 void TestPoint3D()
 {
+	const float eps = std::numeric_limits<float>::epsilon();
+	const float invsqrt2 = 1.0f / sqrt(2.0f);
+	const float halfpi = float(M_PI) * 0.5f;
+
 	Point3D p1(1, 2, 3);
 	Point3D p2(2, 4, 6);
 	Point3D zero;
-	
-	// Component access
-	ASSERT(p1.x == 1 && p1.y == 2 && p1.z == 3);
 
-	// Zero
+	// Component access, zero, null
+	ASSERT(p1.x == 1 && p1.y == 2 && p1.z == 3);
 	ASSERT(zero.IsZero());
-	
-	// Null handling
 	Point3D n = Null;
 	ASSERT(IsNull(n));
-	
+	ASSERT(Nvl(n, p1) == p1);
+	Point3D c = p1;
+	c.Clear();
+	ASSERT(c.IsZero());
+	c = p1;
+	c.SetNull();
+	ASSERT(IsNull(c));
+
 	// Check unit vector
 	ASSERT(Point3D(1, 0, 0).IsUnit());
-	ASSERT(Point3D(0.7071f, 0.7071f, 0).IsUnit());
+	ASSERT(Point3D(invsqrt2, invsqrt2, 0).IsUnit());
+	ASSERT(p1.Normalized().IsUnit());
+	ASSERT(IsNull(zero.Normalized()));
+	ASSERT(IsNull(n.ToPointfAffine()));
 
-	// Basic equality
-	ASSERT(p1 * 2 == p2);
-	ASSERT(p2 / 2 == p1);
+	// Constructors and assignment from Point_<float> / Point4D
+	ASSERT(Point3D(Point_<float>(1, 2)) == Point3D(1, 2, 0));
+	ASSERT(Point3D(Point_<float>(1, 2), 3) == p1);
+	Point3D from2d;
+	from2d = Point_<float>(4, 5);
+	ASSERT(from2d == Point3D(4, 5, 0));
+	Point3D from4d;
+	from4d = Point4D(1, 2, 3, 9);
+	ASSERT(from4d == p1);
 
-	// Basic math
+	// Basic math and compound operators
 	ASSERT(p2 - p1 == p1);
-	ASSERT(-p1 + p1 == Point3D(0, 0, 0));
+	ASSERT(p1 + p1 == p2);
+	ASSERT(+p1 == p1);
+	ASSERT(-p1 + p1 == zero);
+	ASSERT(p1 * 2.0f == p2);
+	ASSERT(p2 / 2.0f == p1);
+	ASSERT(p1 * Point3D(2, 2, 2) == p2);
+	ASSERT(p2 / Point3D(2, 2, 2) == p1);
+	ASSERT(p1 + 1.0f == Point3D(2, 3, 4));
+	ASSERT(p2 - 1.0f == Point3D(1, 3, 5));
 
-	// Scalar operations
-	ASSERT(p1 * 2 == p2);
-	ASSERT(p2 / 2 == p1);
+	Point3D m = p1;
+	m += p1;     ASSERT(m == p2);
+	m -= p1;     ASSERT(m == p1);
+	m += 1.0f;   ASSERT(m == Point3D(2, 3, 4));
+	m -= 1.0f;   ASSERT(m == p1);
+	m *= 2.0f;   ASSERT(m == p2);
+	m /= 2.0f;   ASSERT(m == p1);
+	m *= p2;     ASSERT(m == Point3D(2, 8, 18));
+	m /= p2;     ASSERT(m == p1);
+	++m;         ASSERT(m == Point3D(2, 3, 4));
+	--m;         ASSERT(m == p1);
+	ASSERT(min(p1, p2) == p1);
+	ASSERT(max(p1, p2) == p2);
+	ASSERT(p1 != p2);
 
-	// ToPointfAffine
-	ASSERT(Point3D(10, 20, 10).ToPointfAffine() == Pointf(1, 2));
-
-	// ToPointf (non-affine)
+	// ToPointf / ToPointfAffine
 	ASSERT(p1.ToPointf() == Pointf(1, 2));
+	ASSERT(Point3D(10, 20, 10).ToPointfAffine() == Pointf(1, 2));
+	ASSERT(IsNull(Point3D(10, 20, 0).ToPointfAffine()));
 
-	// Dot product
+	// Dot, cross, determinant, normal
 	ASSERT((p1 ^ p2) == 28);
-	
-	// Cross product
+	ASSERT(DotProduct(p1, p2) == 28);
 	ASSERT((p1 % Point3D(4, 5, 6)) == Point3D(-3, 6, -3));
+	ASSERT(CrossProduct(p1, Point3D(4, 5, 6)) == Point3D(-3, 6, -3));
+	ASSERT(Determinant(Point3D(1, 0, 0), Point3D(0, 1, 0), Point3D(0, 0, 1)) == 1);
+	ASSERT(Normal(Point3D(1, 0, 0), Point3D(0, 1, 0)) == Point3D(0, 0, 1));
+	ASSERT(Normal(Point3D(0, 0, 0), Point3D(2, 0, 0), Point3D(0, 3, 0)) == Point3D(0, 0, 1));
+	ASSERT(IsNull(Normal(Point3D(0, 0, 0), Point3D(1, 0, 0), Point3D(2, 0, 0))));
 
-	// Farthest Axis
+	// FarthestAxis and FarthestAxisIndex (including ties, zero, null)
 	ASSERT(Point3D(1, 2, 10).FarthestAxis() == Point3D(0, 0, 1));
-	
-	// Farthest Axis index
 	ASSERT(Point3D(1, 2, 10).FarthestAxisIndex() == 2);
+	ASSERT(Point3D(5, -5, 2).FarthestAxisIndex() == 0);
+	ASSERT(Point3D(1, -5, 5).FarthestAxisIndex() == 1);
+	ASSERT(zero.FarthestAxis() == Point3D(1, 0, 0));
+	ASSERT(zero.FarthestAxisIndex() == 0);
+	ASSERT(n.FarthestAxisIndex() == 0);
 
-	// Min/Max
+	// Min/Max, swizzles, polar, directions
 	ASSERT(Point3D(-1, 2, -3).Min() == -3);
 	ASSERT(Point3D(-1, 2, -3).Max() == 2);
 	ASSERT(Point3D(-1, 2, -3).AbsMin() == 1);
 	ASSERT(Point3D(-1, 2, -3).AbsMax() == 3);
-	
-	// Mid
-	ASSERT(Mid(Point3D(0, 0, 0), Point3D(2, 2, 2)) == Point3D(1, 1, 1));
+	ASSERT(p1.XY() == Point_<float>(1, 2) && p1.YX() == Point_<float>(2, 1));
+	ASSERT(p1.YZ() == Point_<float>(2, 3) && p1.ZY() == Point_<float>(3, 2));
+	ASSERT(p1.ZX() == Point_<float>(3, 1) && p1.XZ() == Point_<float>(1, 3));
+	ASSERT(IsEpsqual(PolarXY(0.0f), Point3D(1, 0, 0), 4 * eps));
+	ASSERT(IsEpsqual(PolarYZ(0.0f), Point3D(0, 1, 0), 4 * eps));
+	ASSERT(IsEpsqual(PolarXZ(0.0f), Point3D(0, 0, 1), 4 * eps));
+	ASSERT(PolarXY(1.23f).IsUnit() && PolarYZ(1.23f).IsUnit() && PolarXZ(1.23f).IsUnit());
+	ASSERT(IsEpsqual(Point3D(0, 1, 0).XYDirection(), halfpi, 4 * eps));
+	ASSERT(IsEpsqual(Point3D(0, 0, 1).YZDirection(), halfpi, 4 * eps));
+	ASSERT(IsEpsqual(Point3D(1, 0, 0).ZXDirection(), halfpi, 4 * eps));
 
-	// Normalize (Adjusted tolerance for 32-bit floats)
-	ASSERT(fabs(p1.Normalized().Length() - 1.0f) < 1e-5f);
-	
+	// Mid, Length, UnitVector
+	ASSERT(Mid(zero, p2) == p1);
+	ASSERT(Mid(zero, Point3D(4, 0, 0), 0.25f) == Point3D(1, 0, 0));
+	ASSERT(IsEpsqual(Length(p1, 5.0f).Length(), 5.0f, 8 * eps));
+	ASSERT(UnitVector(p1).IsUnit());
+	ASSERT(IsNull(UnitVector(zero)));
+	ASSERT(IsNull(UnitVector(n)));
+
+	// Normalize (in-place and copy)
+	ASSERT(IsEpsqual(p1.Normalized().Length(), 1.0f, 4 * eps));
+	Point3D pn = p1;
+	pn.Normalize();
+	ASSERT(pn.IsUnit());
+
 	// Offset
 	ASSERT(p1.Offseted(1, 1, 1) == Point3D(2, 3, 4));
+	Point3D po_off = p1;
+	po_off.Offset(1, 1, 1);
+	ASSERT(po_off == Point3D(2, 3, 4));
 
-	// Distance
-	ASSERT(Point3D(2, 0, 0).DistanceToLine(Point3D(0, 0, 0), Point3D(0, 1, 0)) == 2);
-	
-	// Plane distance
-	ASSERT(Point3D(0, 0, 5).DistanceToPlane(Point3D(0, 0, 0), Point3D(0, 0, 1)) == 5);
+	// Distance and line-plane Intersect
+	ASSERT(Point3D(0, 0, 0).Distance(Point3D(3, 4, 0)) == 5.0f);
+	ASSERT(Point3D(2, 0, 0).DistanceToLine(zero, Point3D(0, 1, 0)) == 2.0f);
+	ASSERT(Point3D(2, 0, 0).DistanceToLine(zero, Point3D(0, 5, 0)) == 2.0f);
+	ASSERT(IsNull(Point3D(2, 0, 0).DistanceToLine(zero, zero)));
+	ASSERT(Point3D(0, 0, 5).DistanceToPlane(zero, Point3D(0, 0, 1)) == 5.0f);
+	ASSERT(Point3D(0, 0, 5).DistanceToPlane(zero, Point3D(1, 0, 0), Point3D(0, 1, 0)) == 5.0f);
+	ASSERT(IsNull(Point3D(0, 0, 5).DistanceToPlane(zero, Point3D(1, 0, 0), Point3D(2, 0, 0))));
+	ASSERT(Intersect(zero, Point3D(0, 0, 1), Point3D(1, 2, 5), Point3D(1, 2, -5)) == Point3D(1, 2, 0));
+	ASSERT(IsNull(Intersect(zero, Point3D(0, 0, 1), Point3D(0, 0, 5), Point3D(1, 0, 5))));
+	ASSERT(IsNull(Intersect(zero, Point3D(0, 0, 1), p1, p1)));
 
-	Point3D po = {1, 2, 3};
-	Point3D against = { 0, 1, 0};
-	float dotproduct = 0.0f;
+	// Orthogonal / Orthonormal (axis-aligned and general)
+	Point3D po(1, 2, 3);
+	Point3D against(0, 1, 0);
+	ASSERT(IsEpsqual(Orthogonal(po, against) ^ against, 0.0f));
+	ASSERT(IsEpsqual(Orthogonal(Point3D(1, 0, 3), against), Point3D(1, 0, 3)));
+	ASSERT(IsEpsqual(Orthogonal(Point3D(0, 2, 0), against), zero));
+	ASSERT(IsEpsqual(Orthonormal(po, against).Length(), 1.0f, 4 * eps));
+	ASSERT(IsEpsqual(Orthonormal(po, against) ^ against, 0.0f, 4 * eps));
 
-	// Orthogonal: Vector is perpendicular to "against"
-	dotproduct = Orthogonal(po, against) ^ against;
-	ASSERT(IsEpsqual(dotproduct, 0.0f));
-	
-	// Orthogonal: Preserve a component perpendicular to "against"
-	po = { 1, 0, 3 };
-	ASSERT(IsEpsqual(Orthogonal(po, Point3D(0, 1, 0)), po));
+	Point3D gen_against(1, 1, 0);
+	ASSERT(IsEpsqual(Orthogonal(po, gen_against) ^ gen_against, 0.0f, 8 * eps));
+	ASSERT(Orthonormal(po, gen_against).IsUnit());
+	ASSERT(IsEpsqual(Orthonormal(po, gen_against) ^ gen_against, 0.0f, 8 * eps));
 
-	// Orthogonal: Edge case (vectors are parallel)
-	po = { 0, 2, 0 };
-	ASSERT(IsEpsqual(Orthogonal(po, against), zero));
-	
-	// Orthonormal: Produce a unit vector
-	po = { 1, 2, 3 };
-	ASSERT(IsEpsqual(sqrt(Orthonormal(po, against).Squared()), 1.0f));
-
-	// Orthonormal: Vector is perpendicular to against
-	dotproduct = Orthonormal(po, against) ^ against;
-	ASSERT(IsEpsqual(dotproduct, 0.0f));
-
-	// Hash
+	// Hash, Value, Ref
 	ASSERT(p1.GetHashValue() == CombineHash(p1.x, p1.y, p1.z));
+	Value vp = p1;
+	Point3D pv = vp;
+	ASSERT(pv == p1);
+	Ref rp = p1;
+	ASSERT(rp.GetValue().To<Point3D>() == p1);
 
-	// JSON and XML serialization
+	// Binary, JSON, XML serialization
+	String bin = StoreAsString(p1);
+	Point3D pb;
+	ASSERT(LoadFromString(pb, bin));
+	ASSERT(pb == p1);
+
 	String json = StoreAsJson(p1);
 	Point3D pj;
-	LoadFromJson(pj, json);
+	ASSERT(LoadFromJson(pj, json));
 	ASSERT(pj == p1);
-	
-	String xml = StoreAsXML(p1);
+
+	String xml = StoreAsXML(p1, "Point3D");
 	Point3D px;
-	LoadFromXML(px, xml);
+	ASSERT(LoadFromXML(px, xml));
 	ASSERT(px == p1);
-	
+
 	LOG("Point3D: All tests passed.");
 }
 
 void TestPoint4D()
 {
+	const float eps = std::numeric_limits<float>::epsilon();
+	const float invsqrt2 = 1.0f / sqrt(2.0f);
+	const float halfpi = float(M_PI) * 0.5f;
+
 	Point4D p1(1, 2, 3, 1);
 	Point4D p2(2, 4, 6, 2);
 	Point4D zero;
 
-	// Component access
+	// Component access, zero, null
 	ASSERT(p1.x == 1 && p1.y == 2 && p1.z == 3 && p1.w == 1);
-
-	// Zero
 	ASSERT(zero.IsZero());
-	
-	// Null handling
 	Point4D n = Null;
 	ASSERT(IsNull(n));
-	
+	ASSERT(Nvl(n, p1) == p1);
+	Point4D c = p1;
+	c.Clear();
+	ASSERT(c.IsZero());
+	c = p1;
+	c.SetNull();
+	ASSERT(IsNull(c));
+
 	// Check unit vector
 	ASSERT(Point4D(1, 0, 0, 0).IsUnit());
-	ASSERT(Point4D(0.7071f, 0.0f, 0.7071f, 0.0f).IsUnit());
+	ASSERT(Point4D(invsqrt2, 0.0f, invsqrt2, 0.0f).IsUnit());
+	ASSERT(UnitVector(p1).IsUnit());
+	ASSERT(IsNull(UnitVector(zero)));
+	ASSERT(IsNull(UnitVector(n)));
+	ASSERT(IsNull(n.ToPoint3DAffine()));
+	ASSERT(IsNull(n.ToPointfAffine()));
 
-	// Basic equality
-	ASSERT(p1 * 2 == p2);
-	ASSERT(p2 / 2 == p1);
+	// Constructors and assignment
+	ASSERT(Point4D(Point3D(1, 2, 3)) == Point4D(1, 2, 3, 0));
+	ASSERT(Point4D(Point3D(1, 2, 3), 1) == p1);
+	Point4D from2d;
+	from2d = Point_<float>(1, 2);
+	ASSERT(from2d == Point4D(1, 2, 0, 0));
+	Point4D from3d;
+	from3d = Point3D(1, 2, 3);
+	ASSERT(from3d == Point4D(1, 2, 3, 0));
 
-	// Basic math
+	// Basic math and compound operators
 	ASSERT(p2 - p1 == p1);
-	ASSERT(-p1 + p1 == Point4D(0, 0, 0, 0));
-	
-	// ToPoint3DAffine
+	ASSERT(p1 + p1 == p2);
+	ASSERT(+p1 == p1);
+	ASSERT(-p1 + p1 == zero);
+	ASSERT(p1 * 2.0f == p2);
+	ASSERT(p2 / 2.0f == p1);
+	ASSERT(p1 * Point4D(2, 2, 2, 2) == p2);
+	ASSERT(p2 / Point4D(2, 2, 2, 2) == p1);
+
+	Point4D m = p1;
+	m += p1;     ASSERT(m == p2);
+	m -= p1;     ASSERT(m == p1);
+	m += 1.0f;   ASSERT(m == Point4D(2, 3, 4, 2));
+	m -= 1.0f;   ASSERT(m == p1);
+	m *= 2.0f;   ASSERT(m == p2);
+	m /= 2.0f;   ASSERT(m == p1);
+	m *= p2;     ASSERT(m == Point4D(2, 8, 18, 2));
+	m /= p2;     ASSERT(m == p1);
+	++m;         ASSERT(m == Point4D(2, 3, 4, 2));
+	--m;         ASSERT(m == p1);
+	ASSERT(min(p1, p2) == p1);
+	ASSERT(max(p1, p2) == p2);
+	ASSERT(p1 != p2);
+
+	// Conversions
 	ASSERT(Point4D(10, 20, 30, 10).ToPoint3DAffine() == Point3D(1, 2, 3));
-
-	// ToPoint3D (non-affine)
+	ASSERT(IsNull(Point4D(10, 20, 30, 0).ToPoint3DAffine()));
 	ASSERT(p1.ToPoint3D() == Point3D(1, 2, 3));
-
-	// ToPointfAffine
 	ASSERT(Point4D(10, 20, 10, 0).ToPointfAffine() == Pointf(1, 2));
-
-	// ToPointf (non-affine)
+	ASSERT(IsNull(Point4D(10, 20, 0, 1).ToPointfAffine()));
 	ASSERT(p1.ToPointf() == Pointf(1, 2));
 
 	// Dot product
 	ASSERT((p1 ^ p2) == 30);
+	ASSERT(DotProduct(p1, p2) == 30);
 
-	// Scalar operations
-	ASSERT(p1 * 2 == p2);
-	ASSERT(p2 / 2 == p1);
-
-	// Farthest axis
+	// FarthestAxis and FarthestAxisIndex (including ties, zero, null)
 	ASSERT(Point4D(1, 2, 10, 12).FarthestAxis() == Point4D(0, 0, 0, 1));
-	
-	// Farthest axis index
 	ASSERT(Point4D(1, 2, 10, 12).FarthestAxisIndex() == 3);
+	ASSERT(Point4D(5, 5, -5, 1).FarthestAxisIndex() == 0);
+	ASSERT(Point4D(1, 5, 5, 5).FarthestAxisIndex() == 1);
+	ASSERT(Point4D(1, 2, -5, 5).FarthestAxisIndex() == 2);
+	ASSERT(zero.FarthestAxis() == Point4D(1, 0, 0, 0));
+	ASSERT(zero.FarthestAxisIndex() == 0);
+	ASSERT(n.FarthestAxisIndex() == 0);
 
-	// Min/Max
+	// Min/Max, swizzles, directions
 	ASSERT(Point4D(-1, 2, -3, 2).Min() == -3);
 	ASSERT(Point4D(-1, 2, -3, 2).Max() == 2);
 	ASSERT(Point4D(-1, 2, -3, 2).AbsMin() == 1);
 	ASSERT(Point4D(-1, 2, -3, 2).AbsMax() == 3);
-	
-	// Mid
-	ASSERT(Mid(Point4D(0, 0, 0, 0), Point4D(2, 2, 2, 2)) == Point4D(1, 1, 1, 1));
+	ASSERT(p1.XY() == Point_<float>(1, 2) && p1.YX() == Point_<float>(2, 1));
+	ASSERT(p1.YZ() == Point_<float>(2, 3) && p1.ZY() == Point_<float>(3, 2));
+	ASSERT(p1.ZW() == Point_<float>(3, 1) && p1.WZ() == Point_<float>(1, 3));
+	ASSERT(p1.WX() == Point_<float>(1, 1) && p1.XW() == Point_<float>(1, 1));
+	ASSERT(IsEpsqual(Point4D(0, 1, 0, 0).XYDirection(), halfpi, 4 * eps));
+	ASSERT(IsEpsqual(Point4D(0, 0, 1, 0).YZDirection(), halfpi, 4 * eps));
+	ASSERT(IsEpsqual(Point4D(0, 0, 0, 1).ZWDirection(), halfpi, 4 * eps));
+	ASSERT(IsEpsqual(Point4D(1, 0, 0, 0).WXDirection(), halfpi, 4 * eps));
 
-	// Normalize
-	ASSERT(fabs(p1.Normalized().Length() - 1.0f) < 1e-5f);
-	
-	// Offset
+	// Mid, Length, UnitVector, Normalize, Offset
+	ASSERT(Mid(zero, p2) == p1);
+	ASSERT(Mid(zero, Point4D(4, 0, 0, 0), 0.25f) == Point4D(1, 0, 0, 0));
+	ASSERT(IsEpsqual(Length(p1, 5.0f).Length(), 5.0f, 8 * eps));
+	ASSERT(UnitVector(p1).IsUnit());
+	ASSERT(IsNull(UnitVector(zero)));
+	ASSERT(IsNull(UnitVector(n)));
+	ASSERT(IsEpsqual(p1.Normalized().Length(), 1.0f, 4 * eps));
+	Point4D pn = p1;
+	pn.Normalize();
+	ASSERT(pn.IsUnit());
 	ASSERT(p1.Offseted(1, 1, 1, 1) == Point4D(2, 3, 4, 2));
-	
-	// Hash
+	Point4D po_off = p1;
+	po_off.Offset(1, 1, 1, 1);
+	ASSERT(po_off == Point4D(2, 3, 4, 2));
+
+	// Orthogonal / Orthonormal
+	Point4D po(1, 2, 3, 4);
+	Point4D against(0, 1, 0, 0);
+	ASSERT(IsEpsqual(Orthogonal(po, against) ^ against, 0.0f));
+	ASSERT(IsEpsqual(Orthogonal(Point4D(1, 0, 3, 4), against), Point4D(1, 0, 3, 4)));
+	ASSERT(IsEpsqual(Orthogonal(Point4D(0, 2, 0, 0), against), zero));
+	ASSERT(IsEpsqual(Orthonormal(po, against).Length(), 1.0f, 4 * eps));
+	ASSERT(IsEpsqual(Orthonormal(po, against) ^ against, 0.0f, 4 * eps));
+
+	Point4D gen_against(1, 0, 1, 0);
+	ASSERT(IsEpsqual(Orthogonal(po, gen_against) ^ gen_against, 0.0f, 8 * eps));
+	ASSERT(Orthonormal(po, gen_against).IsUnit());
+	ASSERT(IsEpsqual(Orthonormal(po, gen_against) ^ gen_against, 0.0f, 8 * eps));
+
+	// Hash, Value, Ref
 	ASSERT(p1.GetHashValue() == CombineHash(p1.x, p1.y, p1.z, p1.w));
+	Value vp = p1;
+	Point4D pv = vp;
+	ASSERT(pv == p1);
+	Ref rp = p1;
+	ASSERT(rp.GetValue().To<Point4D>() == p1);
 
-	Point4D po = {1, 2, 3, 4};
-	Point4D against = { 0, 1, 0, 0 };
-	float dotproduct = 0.0f;
+	// Binary, JSON, XML serialization
+	String bin = StoreAsString(p1);
+	Point4D pb;
+	ASSERT(LoadFromString(pb, bin));
+	ASSERT(pb == p1);
 
-	// Orthogonal: Vector is perpendicular to "against"
-	dotproduct = Orthogonal(po, against) ^ against;
-	ASSERT(IsEpsqual(dotproduct, 0.0f));
-	
-	// Orthogonal: Preserve a component perpendicular to "against"
-	po = { 1, 0, 3, 4 };
-	ASSERT(IsEpsqual(Orthogonal(po, Point4D(0, 1, 0, 0)), po));
-
-	// Orthogonal: Edge case (vectors are parallel)
-	po = { 0, 2, 0, 0 };
-	ASSERT(IsEpsqual(Orthogonal(po, against), zero));
-	
-	// Orthonormal: Produce a unit vector
-	po = { 1, 2, 3, 4 };
-	ASSERT(IsEpsqual(sqrt(Orthonormal(po, against).Squared()), 1.0f));
-
-	// Orthonormal: Vector is perpendicular to against
-	dotproduct = Orthonormal(po, against) ^ against;
-	ASSERT(IsEpsqual(dotproduct, 0.0f));
-	
-	// Hash
-	ASSERT(p1.GetHashValue() == CombineHash(p1.x, p1.y, p1.z, p1.w));
-
-	// JSON serialization
 	String json = StoreAsJson(p1);
 	Point4D pj;
-	LoadFromJson(pj, json);
+	ASSERT(LoadFromJson(pj, json));
 	ASSERT(pj == p1);
 
-	// XML serialization
-	String xml = StoreAsXML(p1);
+	String xml = StoreAsXML(p1, "Point4D");
 	Point4D px;
-	LoadFromXML(px, xml);
+	ASSERT(LoadFromXML(px, xml));
 	ASSERT(px == p1);
-	
+
 	LOG("Point4D: All tests passed.");
 }
 
 void TestBox3D()
 {
-	// Box construction
+	// Construction, zero, null, clear
 	{
 		Box3D box(1, 2, 3, 4, 5, 6), zero, nullbox = Null;
-		
-		// Component access
 		ASSERT(box.lo == Point3D(1, 2, 3) && box.hi == Point3D(4, 5, 6));
-		
-		// Zero
 		ASSERT(zero.IsZero());
-		
-		// Null handling
 		ASSERT(IsNull(nullbox));
+		Box3D c = box;
+		c.Clear();
+		ASSERT(c.IsZero());
+		c = box;
+		c.SetNull();
+		ASSERT(IsNull(c));
 	}
 
 	// Basic properties
 	{
 		Box3D box(1, 2, 3, 6, 8, 10);
-		
-		// Dimensions
 		ASSERT(box.Width() == 5);
 		ASSERT(box.Height() == 6);
 		ASSERT(box.Depth() == 7);
-		
-		// Size
 		ASSERT(box.Size() == Point3D(5, 6, 7));
-		
-		// Volume
-		Point3D center = box.Center();
-		ASSERT(IsEpsqual(center.x, 3.5f, 0.0001f));
-		ASSERT(IsEpsqual(center.y, 5.0f, 0.0001f));
-		ASSERT(IsEpsqual(center.z, 6.5f, 0.0001f));
-		
-		// Diagonal
-		ASSERT(IsEpsqual(box.Diagonal(), 10.488f, 0.001f));
+		ASSERT(box.Volume() == 210);
+		ASSERT(IsEpsqual(box.Center(), Point3D(3.5f, 5.0f, 6.5f), 0.0001f));
+		ASSERT(IsEpsqual(box.Diagonal(), sqrt(110.0f), 0.0001f));
+
+		Tuple<Point3D, float> sphere = box.EnclosingCircle();
+		ASSERT(IsEpsqual(sphere.a, Point3D(3.5f, 5.0f, 6.5f), 0.0001f));
+		ASSERT(IsEpsqual(sphere.b, sqrt(110.0f) * 0.5f, 0.0001f));
 	}
-	
-	// Offset
+
+	// Offset / Offseted
 	{
 		Box3D box(1, 2, 3, 4, 5, 6);
+		Box3D b = box; b.OffsetX(2); ASSERT(b.lo.x == 3 && b.hi.x == 6);
+		b = box; b.OffsetY(3); ASSERT(b.lo.y == 5 && b.hi.y == 8);
+		b = box; b.OffsetZ(4); ASSERT(b.lo.z == 7 && b.hi.z == 10);
+		b = box; b.Offset(2); ASSERT(b == Box3D(3, 4, 5, 6, 7, 8));
+		b = box; b.Offset(2, 3, 4); ASSERT(b == Box3D(3, 5, 7, 6, 8, 10));
+		b = box; b.Offset(Point3D(2, 3, 4)); ASSERT(b == Box3D(3, 5, 7, 6, 8, 10));
 
-		// X
-		Box3D box1 = box;
-		box1.OffsetX(2);
-		ASSERT(box1.lo.x == 3);
-		ASSERT(box1.hi.x == 6);
-
-		// Y
-		Box3D box2 = box;
-		box2.OffsetY(3);
-		ASSERT(box2.lo.y == 5);
-		ASSERT(box2.hi.y == 8);
-
-		// Z
-		Box3D box3 = box;
-		box3.OffsetZ(4);
-		ASSERT(box3.lo.z == 7);
-		ASSERT(box3.hi.z == 10);
-		
-		Box3D box4 = box;
-		box4.Offset(2);
-		ASSERT(box4 == Box3D(3, 4, 5, 6, 7 ,8));
-		
-		Box3D box5 = box;
-		box5.Offset(2, 3, 4);
-		ASSERT(box5 == Box3D(3, 5, 7, 6, 8, 10));
-		
-		Box3D box6 = box;
-		box6.Offset(Point3D(2, 3, 4));
-		ASSERT(box6 == Box3D(3, 5, 7, 6, 8, 10));
+		ASSERT(box.OffsetedX(2) == Box3D(3, 2, 3, 6, 5, 6));
+		ASSERT(box.OffsetedY(3) == Box3D(1, 5, 3, 4, 8, 6));
+		ASSERT(box.OffsetedZ(4) == Box3D(1, 2, 7, 4, 5, 10));
+		ASSERT(box.Offseted(2) == Box3D(3, 4, 5, 6, 7, 8));
+		ASSERT(box.Offseted(2, 3, 4) == Box3D(3, 5, 7, 6, 8, 10));
+		ASSERT(box.Offseted(Point3D(2, 3, 4)) == Box3D(3, 5, 7, 6, 8, 10));
 	}
-	
-	// Offseted
-	{
-		Box3D box(1, 2, 3, 4, 5, 6);
 
-		// X
-		Box3D box1 = box.OffsetedX(2);
-		ASSERT(box1.lo.x == 3);
-		ASSERT(box1.hi.x == 6);
-
-		// Y
-		Box3D box2 = box.OffsetedY(3);
-		ASSERT(box2.lo.y == 5);
-		ASSERT(box2.hi.y == 8);
-
-		// Z
-		Box3D box3 = box.OffsetedZ(4);
-		ASSERT(box3.lo.z == 7);
-		ASSERT(box3.hi.z == 10);
-		
-		Box3D box4 = box.Offseted(2);
-		ASSERT(box4 == Box3D(3, 4, 5, 6, 7 ,8));
-		
-		Box3D box5 = box.Offseted(2, 3, 4);
-		ASSERT(box5 == Box3D(3, 5, 7, 6, 8, 10));
-		
-		Box3D box6 = box.Offseted(Point3D(2, 3, 4));
-		ASSERT(box6 == Box3D(3, 5, 7, 6, 8, 10));
-	}
-	
-	// Inflate
+	// Inflate / Inflated
 	{
 		Box3D box(10, 20, 30, 40, 50, 60);
-		
-		Box3D box1 = box;
-		box1.InflateX(5);
-		ASSERT(box1.lo.x == 5);
-		ASSERT(box1.hi.x == 45);
-		
-		Box3D box2 = box;
-		box2.InflateY(10);
-		ASSERT(box2.lo.y == 10);
-		ASSERT(box2.hi.y == 60);
-		
-		Box3D box3 = box;
-		box3.InflateZ(15);
-		ASSERT(box3.lo.z == 15);
-		ASSERT(box3.hi.z == 75);
-		
-		Box3D box4 = box;
-		box4.Inflate(5);
-		ASSERT(box4 == Box3D(5, 15, 25, 45, 55, 65));
-	
-		Box3D box5 = box;
-		box5.Inflate(5, 10, 15);
-		ASSERT(box5 == Box3D(5, 10, 15, 45, 60, 75));
+		Box3D b = box; b.InflateX(5); ASSERT(b.lo.x == 5 && b.hi.x == 45);
+		b = box; b.InflateY(10); ASSERT(b.lo.y == 10 && b.hi.y == 60);
+		b = box; b.InflateZ(15); ASSERT(b.lo.z == 15 && b.hi.z == 75);
+		b = box; b.Inflate(5); ASSERT(b == Box3D(5, 15, 25, 45, 55, 65));
+		b = box; b.Inflate(5, 10, 15); ASSERT(b == Box3D(5, 10, 15, 45, 60, 75));
+		b = box; b.Inflate(Point3D(5, 10, 15)); ASSERT(b == Box3D(5, 10, 15, 45, 60, 75));
 
-		Box3D box6 = box;
-		box6.Inflate(Point3D(5, 10, 15));
-		ASSERT(box6 == Box3D(5, 10, 15, 45, 60, 75));
+		ASSERT(box.InflatedX(5) == Box3D(5, 20, 30, 45, 50, 60));
+		ASSERT(box.InflatedY(10) == Box3D(10, 10, 30, 40, 60, 60));
+		ASSERT(box.InflatedZ(15) == Box3D(10, 20, 15, 40, 50, 75));
+		ASSERT(box.Inflated(5) == Box3D(5, 15, 25, 45, 55, 65));
+		ASSERT(box.Inflated(5, 10, 15) == Box3D(5, 10, 15, 45, 60, 75));
+		ASSERT(box.Inflated(Point3D(5, 10, 15)) == Box3D(5, 10, 15, 45, 60, 75));
 	}
 
-	// Inflated
-	{
-		Box3D box(10, 20, 30, 40, 50, 60);
-		
-		Box3D box1 = box.InflatedX(5);
-		ASSERT(box1.lo.x == 5);
-		ASSERT(box1.hi.x == 45);
-		
-		Box3D box2 = box.InflatedY(10);
-		ASSERT(box2.lo.y == 10);
-		ASSERT(box2.hi.y == 60);
-		
-		Box3D box3 = box.InflatedZ(15);
-		ASSERT(box3.lo.z == 15);
-		ASSERT(box3.hi.z == 75);
-		
-		Box3D box4 = box.Inflated(5);
-		ASSERT(box4 == Box3D(5, 15, 25, 45, 55, 65));
-	
-		Box3D box5 = box.Inflated(5, 10, 15);
-		ASSERT(box5 == Box3D(5, 10, 15, 45, 60, 75));
-
-		Box3D box6 = box.Inflated(Point3D(5, 10, 15));
-		ASSERT(box6 == Box3D(5, 10, 15, 45, 60, 75));
-	}
-	
-	// Deflate
+	// Deflate / Deflated
 	{
 		Box3D box(10, 20, 30, 60, 70, 80);
-		
-		Box3D box1 = box;
-		box1.DeflateX(5);
-		ASSERT(box1.lo.x == 15);
-		ASSERT(box1.hi.x == 55);
-		
-		Box3D box2 = box;
-		box2.DeflateY(10);
-		ASSERT(box2.lo.y == 30);
-		ASSERT(box2.hi.y == 60);
+		Box3D b = box; b.DeflateX(5); ASSERT(b.lo.x == 15 && b.hi.x == 55);
+		b = box; b.DeflateY(10); ASSERT(b.lo.y == 30 && b.hi.y == 60);
+		b = box; b.DeflateZ(15); ASSERT(b.lo.z == 45 && b.hi.z == 65);
+		b = box; b.Deflate(5); ASSERT(b == Box3D(15, 25, 35, 55, 65, 75));
+		b = box; b.Deflate(5, 10, 15); ASSERT(b == Box3D(15, 30, 45, 55, 60, 65));
+		b = box; b.Deflate(Point3D(5, 10, 15)); ASSERT(b == Box3D(15, 30, 45, 55, 60, 65));
 
-		Box3D box3 = box;
-		box3.DeflateZ(15);
-		ASSERT(box3.lo.z == 45);
-		ASSERT(box3.hi.z == 65);
-		
-		Box3D box4 = box;
-		box4.Deflate(5);
-		ASSERT(box4 == Box3D(15, 25, 35, 55, 65, 75));
-		
-		Box3D box5 = box;
-		box5.Deflate(5, 10, 15);
-		ASSERT(box5 == Box3D(15, 30, 45, 55, 60, 65));
-
-		Box3D box6 = box;
-		box6.Deflate(Point3D(5, 10, 15));
-		ASSERT(box6 == Box3D(15, 30, 45, 55, 60, 65));
+		ASSERT(box.DeflatedX(5) == Box3D(15, 20, 30, 55, 70, 80));
+		ASSERT(box.DeflatedY(10) == Box3D(10, 30, 30, 60, 60, 80));
+		ASSERT(box.DeflatedZ(15) == Box3D(10, 20, 45, 60, 70, 65));
+		ASSERT(box.Deflated(5) == Box3D(15, 25, 35, 55, 65, 75));
+		ASSERT(box.Deflated(5, 10, 15) == Box3D(15, 30, 45, 55, 60, 65));
+		ASSERT(box.Deflated(Point3D(5, 10, 15)) == Box3D(15, 30, 45, 55, 60, 65));
 	}
-	
-	// Deflated
-	{
-		Box3D box(10, 20, 30, 60, 70, 80);
-		
-		Box3D box1 = box.DeflatedX(5);
-		ASSERT(box1.lo.x == 15);
-		ASSERT(box1.hi.x == 55);
-		
-		Box3D box2 = box.DeflatedY(10);
-		ASSERT(box2.lo.y == 30);
-		ASSERT(box2.hi.y == 60);
 
-		Box3D box3 = box.DeflatedZ(15);
-		ASSERT(box3.lo.z == 45);
-		ASSERT(box3.hi.z == 65);
-		
-		Box3D box4 = box.Deflated(5);
-		ASSERT(box4 == Box3D(15, 25, 35, 55, 65, 75));
-		
-		Box3D box5 = box.Deflated(5, 10, 15);
-		ASSERT(box5 == Box3D(15, 30, 45, 55, 60, 65));
-
-		Box3D box6 = box.Deflated(Point3D(5, 10, 15));
-		ASSERT(box6 == Box3D(15, 30, 45, 55, 60, 65));
-	}
-	
-	// Expand
+	// Expand / Expanded (including Null)
 	{
 		Box3D box(10, 20, 30, 40, 50, 60);
+		ASSERT(box.Expanded(Point3D(5, 15, 25)) == Box3D(5, 15, 25, 40, 50, 60));
+		ASSERT(box.Expanded(Box3D(0, 10, 20, 50, 60, 70)) == Box3D(0, 10, 20, 50, 60, 70));
 
-		// Point3D
+		box.Expand(Point3D(Null));
+		ASSERT(box == Box3D(10, 20, 30, 40, 50, 60));
+		box.Expand(Box3D(Null));
+		ASSERT(box == Box3D(10, 20, 30, 40, 50, 60));
+
+		Box3D nb = Null;
+		nb.Expand(Point3D(1, 2, 3));
+		ASSERT(nb == Box3D(1, 2, 3, 1, 2, 3));
 		box.Expand(Point3D(5, 15, 25));
 		ASSERT(box == Box3D(5, 15, 25, 40, 50, 60));
-
-		// Box3D
 		box.Expand(Box3D(0, 10, 20, 50, 60, 70));
 		ASSERT(box == Box3D(0, 10, 20, 50, 60, 70));
 	}
-	
-	// Contains
+
+	// Contains, Intersects, Intersection, Clamped
 	{
 		Box3D box(10, 20, 30, 40, 50, 60);
-		
-		// Point3D
-
-		// Fully inside
 		ASSERT(box.Contains(Point3D(15, 25, 35)));
-		
-		// Edge case - lower bounds
 		ASSERT(box.Contains(Point3D(10, 20, 30)));
-		
-		// Edge case - upper bounds
 		ASSERT(box.Contains(Point3D(40, 50, 60)));
-		
-		// Outside x
 		ASSERT(!box.Contains(Point3D(5, 25, 35)));
-		
-		// Outside y
 		ASSERT(!box.Contains(Point3D(15, 15, 35)));
-		
-		// Outside z
 		ASSERT(!box.Contains(Point3D(15, 25, 25)));
-		
-		// Box3D
 
-		// Fully inside
 		ASSERT(box.Contains(Box3D(15, 25, 35, 35, 45, 55)));
-		
-		// Same box
-		ASSERT(box.Contains(Box3D(10, 20, 30, 40, 50, 60)));
-
-		// Partially outside x
+		ASSERT(box.Contains(box));
 		ASSERT(!box.Contains(Box3D(5, 25, 35, 35, 45, 55)));
-
-		// Partially outside y
 		ASSERT(!box.Contains(Box3D(15, 15, 35, 35, 45, 55)));
-
-		// Partially outside z
 		ASSERT(!box.Contains(Box3D(15, 25, 25, 35, 45, 55)));
-
-		// Completely surrounding
 		ASSERT(!box.Contains(Box3D(5, 15, 25, 45, 55, 65)));
-	}
-	
-	// Intersects
-	{
-		Box3D box(10, 20, 30, 40, 50, 60);
 
-		// Fully inside
 		ASSERT(box.Intersects(Box3D(15, 25, 35, 35, 45, 55)));
-		
-		// Same box
-		ASSERT(box.Intersects(Box3D(10, 20, 30, 40, 50, 60)));
-		
-		// Intersects x
+		ASSERT(box.Intersects(box));
 		ASSERT(box.Intersects(Box3D(5, 25, 35, 15, 45, 55)));
-		
-		// Intersects y
 		ASSERT(box.Intersects(Box3D(15, 15, 35, 35, 25, 55)));
-		
-		// Intersects z
 		ASSERT(box.Intersects(Box3D(15, 25, 25, 35, 45, 35)));
-		
-		// Outside x
 		ASSERT(!box.Intersects(Box3D(0, 0, 0, 5, 5, 5)));
-		
-		// Outside y
 		ASSERT(!box.Intersects(Box3D(0, 0, 0, 50, 5, 5)));
-		
-		// Outside z
 		ASSERT(!box.Intersects(Box3D(0, 0, 0, 50, 60, 5)));
+
+		ASSERT(box.Intersection(Box3D(15, 25, 35, 45, 55, 65)) == Box3D(15, 25, 35, 40, 50, 60));
+		ASSERT(IsNull(box.Intersection(Box3D(0, 0, 0, 5, 5, 5))));
+		ASSERT(box.Clamped(Box3D(15, 25, 35, 45, 55, 65)) == Box3D(15, 25, 35, 40, 50, 60));
+
+		// Ray forwarding on Box3D
+		Ray3D ray(Point3D(25, 35, 100), Point3D(0, 0, -1));
+		ASSERT(box.Intersects(ray));
+		Ray3D::Hit bh = box.Intersect(ray);
+		ASSERT(bh && IsEpsqual(bh.distance, 40.0f, 1e-4f));
+		ASSERT(IsEpsqual(bh.point, Point3D(25, 35, 60), 1e-4f));
+		ASSERT(IsEpsqual(bh.normal, Point3D(0, 0, 1), 1e-4f));
 	}
-	
-	// Intersection
-	{
-		Box3D box(10, 20, 30, 40, 50, 60);
-		
-		Box3D box1 = box.Intersection(Box3D(15, 25, 35, 45, 55, 65));
-		ASSERT(box1 == Box3D(15, 25, 35, 40, 50, 60));
-		
-		// Non-intersecting box
-		Box3D box2 = box.Intersection(Box3D(0, 0, 0, 5, 5, 5));
-		ASSERT(IsNull(box2));
-	}
-	
+
 	// ClosestPointTo
 	{
 		Box3D box(10, 20, 30, 40, 50, 60);
-
-		// Inside box
-		Point3D p1 = box.ClosestPointTo(Point3D(25, 35, 45));
-		ASSERT(p1 == Point3D(25, 35, 45));
-
-		// Outside x (lo)
-		Point3D p2 = box.ClosestPointTo(Point3D(5, 35, 45));
-		ASSERT(p2 == Point3D(10, 35, 45));
-
-		// Outside x (hi)
-		Point3D p3 = box.ClosestPointTo(Point3D(45, 35, 45));
-		ASSERT(p3 == Point3D(40, 35, 45));
-
-		// Outside y (lo)
-		Point3D p4 = box.ClosestPointTo(Point3D(25, 15, 45));
-		ASSERT(p4 == Point3D(25, 20, 45));
-
-		// Outside y (hi)
-		Point3D p5 = box.ClosestPointTo(Point3D(25, 55, 45));
-		ASSERT(p5 == Point3D(25, 50, 45));
-
-		// Outside z (lo)
-		Point3D p6 = box.ClosestPointTo(Point3D(25, 35, 25));
-		ASSERT(p6 == Point3D(25, 35, 30));
-
-		// Outside y (hi)
-		Point3D p7 = box.ClosestPointTo(Point3D(25, 35, 65));
-		ASSERT(p7 == Point3D(25, 35, 60));
+		ASSERT(box.ClosestPointTo(Point3D(25, 35, 45)) == Point3D(25, 35, 45)); // Inside
+		ASSERT(box.ClosestPointTo(Point3D(5, 35, 45)) == Point3D(10, 35, 45));  // Outside x (lo)
+		ASSERT(box.ClosestPointTo(Point3D(45, 35, 45)) == Point3D(40, 35, 45)); // Outside x (hi)
+		ASSERT(box.ClosestPointTo(Point3D(25, 15, 45)) == Point3D(25, 20, 45)); // Outside y (lo)
+		ASSERT(box.ClosestPointTo(Point3D(25, 55, 45)) == Point3D(25, 50, 45)); // Outside y (hi)
+		ASSERT(box.ClosestPointTo(Point3D(25, 35, 25)) == Point3D(25, 35, 30)); // Outside z (lo)
+		ASSERT(box.ClosestPointTo(Point3D(25, 35, 65)) == Point3D(25, 35, 60)); // Outside z (hi)
 	}
-	
+
 	// GetCorners
 	{
 		Box3D box(10, 20, 30, 40, 50, 60);
-		
 		Vector<Point3D> corners = box.GetCorners();
 		ASSERT(corners.GetCount() == 8);
-		
-		// Check corner points
-		bool hascorner1 = false, hascorner2 = false, hascorner3 = false, hascorner4 = false;
-		bool hascorner5 = false, hascorner6 = false, hascorner7 = false, hascorner8 = false;
-		
+		int mask = 0;
 		for(const Point3D& p : corners) {
-			if(p.x == 10 && p.y == 20 && p.z == 30) hascorner1 = true;
-			if(p.x == 40 && p.y == 20 && p.z == 30) hascorner2 = true;
-			if(p.x == 10 && p.y == 50 && p.z == 30) hascorner3 = true;
-			if(p.x == 40 && p.y == 50 && p.z == 30) hascorner4 = true;
-			if(p.x == 10 && p.y == 20 && p.z == 60) hascorner5 = true;
-			if(p.x == 40 && p.y == 20 && p.z == 60) hascorner6 = true;
-			if(p.x == 10 && p.y == 50 && p.z == 60) hascorner7 = true;
-			if(p.x == 40 && p.y == 50 && p.z == 60) hascorner8 = true;
+			int bit = (p.x == 40 ? 1 : p.x == 10 ? 0 : -1);
+			if(bit >= 0 && (p.y == 20 || p.y == 50) && (p.z == 30 || p.z == 60))
+				mask |= 1 << (bit | (p.y == 50 ? 2 : 0) | (p.z == 60 ? 4 : 0));
 		}
-		
-		ASSERT(hascorner1);
-		ASSERT(hascorner2);
-		ASSERT(hascorner3);
-		ASSERT(hascorner4);
-		ASSERT(hascorner5);
-		ASSERT(hascorner6);
-		ASSERT(hascorner7);
-		ASSERT(hascorner8);
+		ASSERT(mask == 0xFF);
 	}
-		
+
 	// Operators
 	{
 		Box3D box1(10, 20, 30, 40, 50, 60);
 		Box3D box2(5, 10, 15, 20, 25, 30);
-		
-		// In-place addition
-		Box3D box = box1; box += box2;
-		ASSERT(box == Box3D(15, 30, 45, 60, 75, 90));
-		
-		// In-place scalar addition
-		box = box1; box += 5;
-		ASSERT(box == Box3D(15, 25, 35, 45, 55, 65));
-		
-		// In place subtraction
-		box = box1; box -= box2;
-		ASSERT(box == Box3D(5, 10, 15, 20, 25, 30));
+		Box3D b;
+		b = box1; b += box2; ASSERT(b == Box3D(15, 30, 45, 60, 75, 90));
+		b = box1; b += 5;    ASSERT(b == Box3D(15, 25, 35, 45, 55, 65));
+		b = box1; b -= box2; ASSERT(b == Box3D(5, 10, 15, 20, 25, 30));
+		b = box1; b -= 5;    ASSERT(b == Box3D(5, 15, 25, 35, 45, 55));
+		b = box1; b *= box2; ASSERT(b == Box3D(50, 200, 450, 800, 1250, 1800));
+		b = box1; b *= 2;    ASSERT(b == Box3D(20, 40, 60, 80, 100, 120));
+		b = box1; b /= box2; ASSERT(b == Box3D(2, 2, 2, 2, 2, 2));
+		b = box1; b /= 2;    ASSERT(b == Box3D(5, 10, 15, 20, 25, 30));
+		b = box1; ++b;       ASSERT(b == Box3D(11, 21, 31, 41, 51, 61));
+		b = box1; --b;       ASSERT(b == Box3D(9, 19, 29, 39, 49, 59));
 
-		// In-place scalar subtraction
-		box = box1; box -= 5;
-		ASSERT(box == Box3D(5, 15, 25, 35, 45, 55));
-
-		// In-place multiplication
-		box = box1; box *= box2;
-		ASSERT(box == Box3D(50, 200, 450, 800, 1250, 1800));
-
-		// In-place scalar multiplication
-		box = box1; box *= 2;
-		ASSERT(box == Box3D(20, 40, 60, 80, 100, 120));
-
-		// In place division
-		box = box1; box /= box2;
-		ASSERT(box == Box3D(2, 2, 2, 2, 2, 2));
-
-		// In place scalar division
-		box = box1; box /= 2;
-		ASSERT(box == Box3D(5, 10, 15, 20, 25, 30));
-		
-		// Increment
-		box = box1; ++box;
-		ASSERT(box == Box3D(11, 21, 31, 41, 51, 61));
-
-		// Decrement
-		box = box1; --box;
-		ASSERT(box == Box3D(9, 19, 29, 39, 49, 59));
-		
-		// Equality
-		Box3D box3 = Box3D(10, 20, 30, 40, 50, 60);
-		ASSERT(box1 == box3);
-		ASSERT(!(box1 == box2));
+		ASSERT(box1 == Box3D(10, 20, 30, 40, 50, 60));
 		ASSERT(box1 != box2);
-		ASSERT(!(box1 != box3));
-		
-		// Min
-		box = min(box1, box2);
-		ASSERT(box == Box3D(5, 10, 15, 20, 25, 30));
-		
-		// Max
-		box = max(box1, box2);
-		ASSERT(box == Box3D(10, 20, 30, 40, 50, 60));
-		
-		// Nvl
-		box = Null;
-		ASSERT(Nvl(box, box1) == box1);
+		ASSERT(min(box1, box2) == box2);
+		ASSERT(max(box1, box2) == box1);
+		ASSERT(Nvl(Box3D(Null), box1) == box1);
 	}
-	
+
 	// Friend operators
 	{
-		// Unary
-		Box3D box1(1, 2, 3, 4, 5, 6);
-		Box3D box2(2, 3, 4, 5, 6, 7);
-		Box3D box3(3, 4, 5, 6, 7, 8);
+		Box3D b1(1, 2, 3, 4, 5, 6);
+		Box3D b2(2, 3, 4, 5, 6, 7);
+		Box3D b3(3, 4, 5, 6, 7, 8);
+		float s1 = 2.0f, s2 = 3.0f;
 
-		float scalar1 = 2.0f, scalar2 = 3.0f;
-		
-		ASSERT(+box1 == Box3D(1, 2, 3, 4, 5, 6));
-		ASSERT(-box1 == Box3D(-1, -2, -3, -4, -5, -6));
-		
-		// Binary
-		ASSERT(box1 + box2 == Box3D(3, 5, 7, 9, 11, 13));
-		ASSERT(box1 + scalar1 == Box3D(3, 4, 5, 6, 7, 8));
-		ASSERT(box1 - box2 == Box3D(-1, -1, -1, -1, -1, -1));
-		ASSERT(box1 - scalar1 == Box3D(-1, 0, 1, 2, 3, 4));
-		ASSERT(box1 * box2 == Box3D(2, 6, 12, 20, 30, 42));
-		ASSERT(box1 * scalar1 == Box3D(2, 4, 6, 8, 10, 12));
-		ASSERT(IsEpsqual(box1 / box2, Box3D(0.5f, 0.6667f, 0.75f, 0.8f, 0.8333f, 0.8571f), 0.0001f));
-		ASSERT(box1 / scalar1 == Box3D(0.5f, 1.0f, 1.5f, 2.0f, 2.5f, 3.0f));
-		
-		// Chaining
-		Box3D result1 = box1 + box2 - box3;
-		Box3D expected1 = (box1 + box2) - box3;
-		ASSERT(result1 == expected1);
-
-		Box3D result2 = box1 * scalar1 + box2 / scalar2;
-		Box3D expected2 = (box1 * scalar1) + (box2 / scalar2);
-		ASSERT(IsEpsqual(result2, expected2, 0.0001f));
-
-		Box3D result3 = -box1 + box2;
-		Box3D expected3 = (-box1) + box2;
-		ASSERT(result3 == expected3);
-		
-		// Operator precedence
-		Box3D result4 = box1 + box2 * scalar1;
-		Box3D expected4 = box1 + (box2 * scalar1);
-		ASSERT(result4 == expected4);
-
-		// Unary operators should have higher precedence than binary operators
-		Box3D result5 = -box1 * scalar1;
-		Box3D expected5 = (-box1) * scalar1;
-		ASSERT(result5 == expected5);
+		ASSERT(+b1 == b1);
+		ASSERT(-b1 == Box3D(-1, -2, -3, -4, -5, -6));
+		ASSERT(b1 + b2 == Box3D(3, 5, 7, 9, 11, 13));
+		ASSERT(b1 + s1 == Box3D(3, 4, 5, 6, 7, 8));
+		ASSERT(b1 - b2 == Box3D(-1, -1, -1, -1, -1, -1));
+		ASSERT(b1 - s1 == Box3D(-1, 0, 1, 2, 3, 4));
+		ASSERT(b1 * b2 == Box3D(2, 6, 12, 20, 30, 42));
+		ASSERT(b1 * s1 == Box3D(2, 4, 6, 8, 10, 12));
+		ASSERT(IsEpsqual(b1 / b2, Box3D(0.5f, 2.0f / 3.0f, 0.75f, 0.8f, 5.0f / 6.0f, 6.0f / 7.0f), 1e-5f));
+		ASSERT(b1 / s1 == Box3D(0.5f, 1.0f, 1.5f, 2.0f, 2.5f, 3.0f));
+		ASSERT((b1 + b2 - b3) == ((b1 + b2) - b3));
+		ASSERT(IsEpsqual(b1 * s1 + b2 / s2, (b1 * s1) + (b2 / s2), 1e-5f));
+		ASSERT((-b1 + b2) == ((-b1) + b2));
+		ASSERT((b1 + b2 * s1) == (b1 + (b2 * s1)));
+		ASSERT((-b1 * s1) == ((-b1) * s1));
 	}
-	
-	// Serialization
-	{
-		Box3D box(1, 2, 3, 4, 5, 6), box1;
 
-		// JSON
-		String json = StoreAsJson(box);
-		LoadFromJson(box1, json);
-		ASSERT(box1 == box);
-	
-		box1 = Null;
-		
-		// XML
-		String xml = StoreAsXML(box);
-		LoadFromXML(box1, xml);
-		ASSERT(box1 == box);
-	}
-	
-	// Hash
+	// Hash, Value, Serialization (enable Ref test after removing const from Box3_::operator Ref())
 	{
-		Box3D box(1, 2, 3, 4, 5, 6);
+		Box3D box(1, 2, 3, 4, 5, 6), out;
 		ASSERT(box.GetHashValue() == CombineHash(Point3D(1, 2, 3), Point3D(4, 5, 6)));
-		ASSERT(box.GetHashValue() == CombineHash(box.lo, box.hi));
+
+		Value vb = box;
+		ASSERT(vb.To<Box3D>() == box);
+		// Ref rb = box; ASSERT(rb.GetValue().To<Box3D>() == box);
+
+		ASSERT(LoadFromString(out, StoreAsString(box)));
+		ASSERT(out == box);
+
+		out = Null;
+		ASSERT(LoadFromJson(out, StoreAsJson(box)));
+		ASSERT(out == box);
+
+		out = Null;
+		ASSERT(LoadFromXML(out, StoreAsXML(box, "Box3D")));
+		ASSERT(out == box);
 	}
-	
+
 	LOG("Box3D: All tests passed.");
 }
 
 void TestMatrix4D()
 {
-	// Matrix4D tests
-	{
-		// Is Affine?
-		ASSERT(Matrix4D::Identity().IsAffine());
-		ASSERT(Matrix4D::MirrorX().IsAffine());
-		ASSERT(Matrix4D::MirrorY().IsAffine());
-		ASSERT(Matrix4D::MirrorZ().IsAffine());
-		ASSERT(!Matrix4D::Zero().IsAffine());
-		
-		// Rotation
-		Matrix4D rx = Matrix4D::RotationX((float)M_PI / 4.0f);
-		Matrix4D ry = Matrix4D::RotationY((float)M_PI / 4.0f);
-		Matrix4D rz = Matrix4D::RotationZ((float)M_PI / 4.0f);
-	
-		ASSERT(IsEpsqual(rx * rx, Matrix4D::RotationX((float)M_PI / 2.0f)));
-		ASSERT(IsEpsqual(ry * ry, Matrix4D::RotationY((float)M_PI / 2.0f)));
-		ASSERT(IsEpsqual(rz * rz, Matrix4D::RotationZ((float)M_PI / 2.0f)));
-	
-		// Scaling
-		Matrix4D scale = Matrix4D::Scale(2.0f, 3.0f, 4.0f);
-		ASSERT(IsEpsqual(scale * scale, Matrix4D::Scale(4.0f, 9.0f, 16.0f)));
-	
-		// Translation
-		Matrix4D trans = Matrix4D::Translation(1.0f, 2.0f, 3.0f);
-		ASSERT(IsEpsqual(trans * trans, Matrix4D::Translation(2.0f, 4.0f, 6.0f)));
-	
-		// Determinant
-		Matrix4D d(2, 0, 0, 0,
-				0, 3, 0, 0,
-				0, 0, 4, 0,
-				0, 0, 0, 1);
-		ASSERT(d.Determinant() == 2.0f * 3.0f * 4.0f);
-	
-		// Inverse
-		ASSERT(IsEpsqual(d * d.Inverse(), Matrix4D::Identity()));
-	}
+	const float eps = std::numeric_limits<float>::epsilon();
+	const float halfpi = float(M_PI) * 0.5f;
+	const float quarterpi = float(M_PI) * 0.25f;
 
-	// Point3D tests
-	{
-		Point3D p(1.0f, 0.0f, 0.0f);
-	
-		// Rotation (90 degrees Z)
-		Matrix4D rz90 = Matrix4D::RotationZ((float)M_PI / 2.0f);
-		ASSERT(IsEpsqual(p * rz90, Point3D(0.0f, 1.0f, 0.0f)));
-	
-		// Scaling
-		Matrix4D scale = Matrix4D::Scale(2.0f, 3.0f, 4.0f);
-		ASSERT(IsEpsqual(Point3D(1.0f, 1.0f, 1.0f) * scale, Point3D(2.0f, 3.0f, 4.0f)));
-	
-		// Translation
-		Matrix4D trans = Matrix4D::Translation(5.0f, -3.0f, 2.0f);
-		ASSERT(IsEpsqual(Point3D(1.0f, 1.0f, 1.0f) * trans, Point3D(6.0f, -2.0f, 3.0f)));
-	}
+	// Basics
+	Matrix4D id = Matrix4D::Identity();
+	Matrix4D zero = Matrix4D::Zero();
+	Matrix4D nm = Null;
+	ASSERT(id.IsIdentity() && id.IsAffine() && !id.IsZero());
+	ASSERT(zero.IsZero() && !zero.IsAffine());
+	ASSERT(IsNull(nm));
+	ASSERT(id == id && id != zero);
 
-	// Point4D tests
-	{
-		Point4D p(1.0f, 2.0f, 3.0f, 1.0f);
-		Matrix4D id = Matrix4D::Identity();
-	
-		// Identity
-		ASSERT(IsEpsqual(p * id, p));
-	
-		// Scaling
-		Matrix4D scale = Matrix4D::Scale(2.0f, 2.0f, 2.0f);
-		ASSERT(IsEpsqual(p * scale, Point4D(2.0f, 4.0f, 6.0f, 1.0f)));
+	// Mirror
+	ASSERT(Point3D(1, 2, 3) * Matrix4D::MirrorX() == Point3D(-1, 2, 3));
+	ASSERT(Point3D(1, 2, 3) * Matrix4D::MirrorY() == Point3D(1, -2, 3));
+	ASSERT(Point3D(1, 2, 3) * Matrix4D::MirrorZ() == Point3D(1, 2, -3));
 
-		// Translation
-		Matrix4D trans = Matrix4D::Translation(1.0f, 2.0f, 3.0f);
-		ASSERT(IsEpsqual(p * trans, Point4D(2.0f, 4.0f, 6.0f, 1.0f)));
+	// Translation and Scale
+	Matrix4D tr = Matrix4D::Translation(3, -1, 2);
+	Matrix4D sc = Matrix4D::Scale(2, 3, 4);
+	ASSERT(Point3D(1, 2, 3) * tr == Point3D(4, 1, 5));
+	ASSERT(Point3D(1, 2, 3) * sc == Point3D(2, 6, 12));
+	ASSERT(Point3D(1, 1, 1) * Matrix4D::Scale(5) == Point3D(5, 5, 5));
+	ASSERT(Point_<float>(1, 2) * tr == Point_<float>(4, 1));
 
-		// Homogeneous stability (w != 1)
-		Point4D q(1.0f, 2.0f, 3.0f, 2.0f);
-		ASSERT(IsEpsqual(q * id, q));
-	}
+	// Rotations (right-handed CCW, Euler X->Y->Z, axis-angle)
+	Matrix4D rx45 = Matrix4D::RotationX(quarterpi);
+	Matrix4D ry45 = Matrix4D::RotationY(quarterpi);
+	Matrix4D rz45 = Matrix4D::RotationZ(quarterpi);
+	ASSERT(IsEpsqual(rx45 * rx45, Matrix4D::RotationX(halfpi), 8 * eps));
+	ASSERT(IsEpsqual(ry45 * ry45, Matrix4D::RotationY(halfpi), 8 * eps));
+	ASSERT(IsEpsqual(rz45 * rz45, Matrix4D::RotationZ(halfpi), 8 * eps));
+	ASSERT(IsEpsqual(Point3D(0, 1, 0) * Matrix4D::RotationX(halfpi), Point3D(0, 0, 1), 8 * eps));
+	ASSERT(IsEpsqual(Point3D(1, 0, 0) * Matrix4D::RotationY(halfpi), Point3D(0, 0, -1), 8 * eps));
+	ASSERT(IsEpsqual(Point3D(1, 0, 0) * Matrix4D::RotationZ(halfpi), Point3D(0, 1, 0), 8 * eps));
+	ASSERT(IsEpsqual(Matrix4D::Rotation(0.3f, 0.5f, 0.7f),
+	                 Matrix4D::RotationX(0.3f) * Matrix4D::RotationY(0.5f) * Matrix4D::RotationZ(0.7f), 8 * eps));
+	ASSERT(IsEpsqual(Matrix4D::Rotation(Point3D(0, 3, 0), halfpi), Matrix4D::RotationY(halfpi), 8 * eps));
+	ASSERT(Matrix4D::Rotation(Point3D(0, 0, 0), halfpi).IsIdentity());
+	ASSERT(Matrix4D::Rotation(Point3D(Null), halfpi).IsIdentity());
 
-	// Box3D tests
-	{
-		Box3D box(1, 2, 3, 4, 5, 6);
-		Matrix4D trans = Matrix4D::Translation(10, 20, 30);
-	
-		// Transform (* operator)
-		{
-			Box3D b1 = box * trans;
-			Box3D b2 = Transform(box, trans);
-			ASSERT(IsEpsqual(b1, b2));
-		}
-		
-		// TransformAffine (^ operator)
-		{
-			Matrix4D scaling = Matrix4D::Scale(2.0f, 3.0f, 4.0f);
-			Box3D result1 = box ^ scaling;
-			
-			// For affine transformation, we calculate based on center and extents
-			Point3D center = box.Center();
-			Point3D extents = box.Size() * 0.5f;
-			Point3D newcenter = center * scaling;
-			Point3D newextents(
-				extents.x * abs(scaling.x.x) + extents.y * abs(scaling.y.x) + extents.z * abs(scaling.z.x),
-				extents.x * abs(scaling.x.y) + extents.y * abs(scaling.y.y) + extents.z * abs(scaling.z.y),
-				extents.x * abs(scaling.x.z) + extents.y * abs(scaling.y.z) + extents.z * abs(scaling.z.z)
-			);
-			Box3D expected1(newcenter - newextents, newcenter + newextents);
-			ASSERT(IsEpsqual(expected1, result1));
-			
-			// Test rotation around Y axis by 90 degrees
-			Matrix4D rotationY = Matrix4D::RotationY((float)M_PI / 2.0f);
-			Box3D result2 = box ^ rotationY;
-			
-			Point3D newcenter2 = center * rotationY;
-			Point3D newextents2(
-				extents.x * abs(rotationY.x.x) + extents.y * abs(rotationY.y.x) + extents.z * abs(rotationY.z.x),
-				extents.x * abs(rotationY.x.y) + extents.y * abs(rotationY.y.y) + extents.z * abs(rotationY.z.y),
-				extents.x * abs(rotationY.x.z) + extents.y * abs(rotationY.y.z) + extents.z * abs(rotationY.z.z)
-			);
-			Box3D expected2(newcenter2 - newextents2, newcenter2 + newextents2);
-			ASSERT(IsEpsqual(expected2, result2));
-			
-			// Test with null
-			Box3D nullbox(Null);
-			Matrix4D nullmatrix(Null);
-			ASSERT((nullbox ^ scaling).IsNullInstance());
-			ASSERT((box ^ nullmatrix).IsNullInstance());
-		}
-	}
-	
+	// Determinant, Inverse, FastInverse, division
+	ASSERT(IsEpsqual(id.Determinant(), 1.0f));
+	ASSERT(IsEpsqual(sc.Determinant(), 24.0f));
+	ASSERT(IsEpsqual(zero.Determinant(), 0.0f));
+	ASSERT(IsNull(zero.Inverse()));
+	ASSERT(IsNull(nm.Inverse()));
+	ASSERT(!IsNull(Matrix4D::Scale(1e15f).Inverse()));
+	ASSERT(!IsNull(Matrix4D::Scale(1e-16f).Inverse()));
+
+	Matrix4D xform = sc * Matrix4D::RotationY(0.7f) * tr;
+	Matrix4D xinv = xform.Inverse();
+	ASSERT(!IsNull(xinv));
+	ASSERT(IsEpsqual(xform * xinv, id, 1e-5f));
+	ASSERT(IsEpsqual(xform / xform, id, 1e-5f));
+	Matrix4D div = xform;
+	div /= xform;
+	ASSERT(IsEpsqual(div, id, 1e-5f));
+
+	// LookAt and FastInverse
+	Matrix4D view = Matrix4D::LookAt(Point3D(3, 4, 5), Point3D(0, 0, 0), Point3D(0, 1, 0));
+	ASSERT(!IsNull(view));
+	ASSERT(IsEpsqual(Point3D(3, 4, 5) * view, Point3D(0, 0, 0), 1e-5f));
+	ASSERT(IsEpsqual(Point3D(0, 0, 0) * view, Point3D(0, 0, -sqrt(50.0f)), 1e-5f));
+	ASSERT(IsEpsqual(view * view.FastInverse(), id, 1e-5f));
+	ASSERT(IsNull(Matrix4D::LookAt(Point3D(0, 0, 0), Point3D(0, 0, 0), Point3D(0, 1, 0))));
+	ASSERT(IsNull(Matrix4D::LookAt(Point3D(0, 0, 0), Point3D(0, 1, 0), Point3D(0, 1, 0))));
+
+	// Perspective, Frustum, Orthographic, Isometric
+	Matrix4D persp = Matrix4D::Perspective(halfpi, 1.0f, 1.0f, 10.0f);
+	ASSERT(!persp.IsAffine());
+	ASSERT(IsEpsqual(persp, Matrix4D::Frustum(-1.0f, 1.0f, -1.0f, 1.0f, 1.0f, 10.0f), 1e-5f));
+	ASSERT(IsEpsqual((Point3D(0, 0, -1.0f) * persp).z, -1.0f, 1e-5f));
+	ASSERT(IsEpsqual((Point3D(0, 0, -10.0f) * persp).z, 1.0f, 1e-5f));
+	ASSERT(IsEpsqual(persp * persp.Inverse(), id, 1e-5f));
+	ASSERT(IsNull(Matrix4D::Frustum(0, 0, -1, 1, 1, 10)));
+	ASSERT(IsNull(Matrix4D::Frustum(Rect_<float>(0, 0, 0, 1), 1, 10)));
+
+	Matrix4D ortho = Matrix4D::Orthographic(Rect_<float>(-10, -5, 10, 5), 1.0f, 100.0f);
+	ASSERT(ortho.IsAffine());
+	ASSERT(IsEpsqual(Point3D(-10, -5, -1) * ortho, Point3D(-1, -1, -1), 1e-5f));
+	ASSERT(IsEpsqual(Point3D(10, 5, -100) * ortho, Point3D(1, 1, 1), 1e-5f));
+	ASSERT(IsNull(Matrix4D::Orthographic(0, 10, 0, 10, 5, 5)));
+
+	Matrix4D iso1 = Matrix4D::Isometric(10.0f, 2.0f, -100.0f, 100.0f);
+	Matrix4D iso2 = Matrix4D::Isometric(Rect_<float>(-10, -5, 10, 5), -100.0f, 100.0f);
+	ASSERT(IsEpsqual(iso1, iso2, 1e-5f));
+	Matrix4D iso_unit = Matrix4D::Isometric(1.0f, 1.0f, -10.0f, 10.0f);
+	const float expected_len = sqrt(2.0f / 3.0f);
+	ASSERT(IsEpsqual(Point3D((Point3D(1, 0, 0) * iso_unit).XY()).Length(), expected_len, 1e-5f));
+	ASSERT(IsEpsqual(Point3D((Point3D(0, 1, 0) * iso_unit).XY()).Length(), expected_len, 1e-5f));
+	ASSERT(IsEpsqual(Point3D((Point3D(0, 0, 1) * iso_unit).XY()).Length(), expected_len, 1e-5f));
+
+	// Box3D transforms (independent expected values)
+	Box3D box(1, 2, 3, 4, 5, 6);
+	ASSERT(IsEpsqual(box * sc, Box3D(2, 6, 12, 8, 15, 24), 1e-5f));
+	ASSERT(IsEpsqual(box ^ sc, Box3D(2, 6, 12, 8, 15, 24), 1e-5f));
+	ASSERT(IsEpsqual(box % sc, Box3D(2, 6, 12, 8, 15, 24), 1e-5f));
+	Matrix4D ry90 = Matrix4D::RotationY(halfpi);
+	ASSERT(IsEpsqual(box * ry90, Box3D(3, 2, -4, 6, 5, -1), 1e-5f));
+	ASSERT(IsEpsqual(box ^ ry90, Box3D(3, 2, -4, 6, 5, -1), 1e-5f));
+	ASSERT(IsEpsqual(OptimizedTransform(box, ry90), box * ry90, 1e-5f));
+	ASSERT(IsEpsqual(box % persp, box * persp, 1e-5f));
+	ASSERT(IsNull(Box3D(Null) * sc));
+	ASSERT(IsNull(box * nm));
+
+	// Serialization
+	Matrix4D out;
+	ASSERT(LoadFromString(out, StoreAsString(xform)));
+	ASSERT(out == xform);
+	out = Null;
+	ASSERT(LoadFromJson(out, StoreAsJson(xform)));
+	ASSERT(IsEpsqual(out, xform, 1e-5f));
+	out = Null;
+	ASSERT(LoadFromXML(out, StoreAsXML(xform, "Matrix4D")));
+	ASSERT(IsEpsqual(out, xform, 1e-5f));
+
 	LOG("Matrix4D: All tests passed.");
+}
+
+void TestMatrix4GL()
+{
+	const float eps = std::numeric_limits<float>::epsilon();
+	const float halfpi = float(M_PI) * 0.5f;
+
+	MatrixGL id = MatrixGL::Identity();
+	MatrixGL zero = MatrixGL::Zero();
+	MatrixGL nm = Null;
+	ASSERT(id.IsIdentity() && id.IsAffine() && !id.IsZero());
+	ASSERT(zero.IsZero() && !zero.IsAffine());
+	ASSERT(IsNull(nm));
+
+	MatrixGL tr = MatrixGL::Translation(3, -1, 2);
+	MatrixGL sc = MatrixGL::Scale(2, 3, 4);
+	ASSERT(Point3D(1, 2, 3) * tr == Point3D(4, 1, 5));
+	ASSERT(Point3D(1, 2, 3) * sc == Point3D(2, 6, 12));
+	ASSERT(IsEpsqual(Point3D(0, 1, 0) * MatrixGL::RotationX(halfpi), Point3D(0, 0, 1), 8 * eps));
+	ASSERT(IsEpsqual(Point3D(1, 0, 0) * MatrixGL::RotationY(halfpi), Point3D(0, 0, -1), 8 * eps));
+	ASSERT(IsEpsqual(Point3D(1, 0, 0) * MatrixGL::RotationZ(halfpi), Point3D(0, 1, 0), 8 * eps));
+
+	// Euler order Z * Y * X applies X -> Y -> Z (matches Matrix4D X * Y * Z)
+	MatrixGL eu_gl = MatrixGL::Rotation(0.3f, 0.5f, 0.7f);
+	ASSERT(IsEpsqual(eu_gl, MatrixGL::RotationZ(0.7f) * MatrixGL::RotationY(0.5f) * MatrixGL::RotationX(0.3f), 8 * eps));
+	Point3D p(1.2f, -0.7f, 2.3f);
+	ASSERT(IsEpsqual(p * eu_gl, p * Matrix4D::Rotation(0.3f, 0.5f, 0.7f), 1e-5f));
+	ASSERT(IsEpsqual(MatrixGL::Rotation(Point3D(0, 2, 0), halfpi), MatrixGL::RotationY(halfpi), 8 * eps));
+	ASSERT(MatrixGL::Rotation(Point3D(0, 0, 0), halfpi).IsIdentity());
+
+	// Determinant, Inverse, FastInverse, LookAt
+	MatrixGL xf = tr * MatrixGL::RotationY(0.7f) * sc;
+	ASSERT(IsEpsqual(xf.Determinant(), 24.0f, 1e-5f));
+	ASSERT(IsEpsqual(xf * xf.Inverse(), id, 1e-5f));
+	ASSERT(IsEpsqual(xf / xf, id, 1e-5f));
+	ASSERT(IsNull(zero.Inverse()));
+
+	MatrixGL view = MatrixGL::LookAt(Point3D(3, 4, 5), Point3D(0, 0, 0), Point3D(0, 1, 0));
+	ASSERT(IsEpsqual(Point3D(3, 4, 5) * view, Point3D(0, 0, 0), 1e-5f));
+	ASSERT(IsEpsqual(Point3D(0, 0, 0) * view, Point3D(0, 0, -sqrt(50.0f)), 1e-5f));
+	ASSERT(IsEpsqual(view * view.FastInverse(), id, 1e-5f));
+
+	// Perspective, Frustum, Orthographic, Isometric
+	MatrixGL persp = MatrixGL::Perspective(halfpi, 1.0f, 1.0f, 10.0f);
+	ASSERT(IsEpsqual(persp, MatrixGL::Frustum(-1.0f, 1.0f, -1.0f, 1.0f, 1.0f, 10.0f), 1e-5f));
+	ASSERT(IsEpsqual(persp * persp.Inverse(), id, 1e-5f));
+	ASSERT(IsEpsqual(MatrixGL::Orthographic(Rect_<float>(-10, -5, 10, 5), 1, 100),
+	                 MatrixGL::Orthographic(-10, 10, -5, 5, 1, 100), 1e-5f));
+	ASSERT(IsEpsqual(MatrixGL::Isometric(10.0f, 2.0f, -100, 100),
+	                 MatrixGL::Isometric(Rect_<float>(-10, -5, 10, 5), -100, 100), 1e-5f));
+
+	// Box3D transforms
+	Box3D box(1, 2, 3, 4, 5, 6);
+	ASSERT(IsEpsqual(box * sc, Box3D(2, 6, 12, 8, 15, 24), 1e-5f));
+	ASSERT(IsEpsqual(box ^ sc, Box3D(2, 6, 12, 8, 15, 24), 1e-5f));
+	ASSERT(IsEpsqual(box % MatrixGL::RotationY(halfpi), Box3D(3, 2, -4, 6, 5, -1), 1e-5f));
+
+	// Serialization
+	MatrixGL out;
+	ASSERT(LoadFromString(out, StoreAsString(xf)));
+	ASSERT(out == xf);
+	out = Null;
+	ASSERT(LoadFromJson(out, StoreAsJson(xf)));
+	ASSERT(IsEpsqual(out, xf, 1e-5f));
+	out = Null;
+	ASSERT(LoadFromXML(out, StoreAsXML(xf, "MatrixGL")));
+	ASSERT(IsEpsqual(out, xf, 1e-5f));
+
+	LOG("Matrix4GL: All tests passed.");
 }
 
 void TestQuaternion()
 {
-	// Initialization and defaults
-	Quaternion q1;
-	ASSERT(q1.x == 0.0f && q1.y == 0.0f && q1.z == 0.0f && q1.w == 1.0f);
-	ASSERT(IsEpsqual(q1.Length(), 1.0f));
-	
-	// Axis angle construction (90 degrees around Y axis)
-	Quaternion q2;
-	q2.SetFromAxisAngle(Point3D(0.0f, 1.0f, 0.0f), (float) M_PI / 2.0f);
-	
-	// Test Rotate functionality (90 deg Y)
-	Point3D p(1.0f, 0.0f, 0.0f);
-	Point3D rp = q2.Rotate(p);
-	ASSERT(IsEpsqual(rp.x, 0.0f, 1e-5f) && IsEpsqual(rp.y, 0.0f, 1e-5f) && IsEpsqual(rp.z, -1.0f, 1e-5f));
-	
-	// Conjugate (Inverse for unit quaternions)
-	Quaternion q3 = q2.Conjugate();
-	Point3D rinv = q3.Rotate(rp);
-	ASSERT(IsEpsqual(rinv.x, 1.0f, 1e-5f) && IsEpsqual(rinv.y, 0.0f, 1e-5f) && IsEpsqual(rinv.z, 0.0f, 1e-5f));
-	
-	// Combining rotations via multiplication
-	Quaternion q4;
-	q4.SetFromAxisAngle(Point3D(1.0f, 0.0f, 0.0f), (float)M_PI / 2.0f); // 90 degrees X
-	Quaternion qCombined = q4 * q2; // Y first, then X
-	Point3D rc = qCombined.Rotate(p);
-	
-	// p(1,0,0) -> 90 deg Y -> (0,0,-1) -> 90 deg X -> (0,1,0)
-	ASSERT(IsEpsqual(rc.x, 0.0f, 1e-5f) && IsEpsqual(rc.y, 1.0f, 1e-5f) && IsEpsqual(rc.z, 0.0f, 1e-5f));
-	
-	// Spherical Linear Interpolation (SLERP)
-	Quaternion qs = Quaternion::Slerp(q1, q2, 0.5f); // 45 degrees Y
-	Point3D rs = qs.Rotate(p);
-	ASSERT(IsEpsqual(rs.x, 0.707106f, 1e-5f) && IsEpsqual(rs.y, 0.0f, 1e-5f) && IsEpsqual(rs.z, -0.707106f, 1e-5f));
-	
-	// Matrix conversions
-	Matrix4D m = q2.GetMatrix();
-	Point3D mp = p * m; // Point matrix multiplication
-	ASSERT(IsEpsqual(mp.x, rp.x, 1e-5f) && IsEpsqual(mp.y, rp.y, 1e-5f) && IsEpsqual(mp.z, rp.z, 1e-5f));
-	
+	const float halfpi = float(M_PI) * 0.5f;
+
+	// Default, Clear, Zero, Null
+	Quaternion q;
+	ASSERT(IsEpsqual(q, Quaternion(0, 0, 0, 1)));
+	ASSERT(!q.IsZero() && !IsNull(q));
+	Quaternion qz(0, 0, 0, 0);
+	ASSERT(qz.IsZero());
+	Quaternion qn = Null;
+	ASSERT(IsNull(qn));
+	q.SetFromAxisAngle(Point3D(0, 1, 0), halfpi);
+	ASSERT(IsEpsqual(q.Length(), 1.0f, 1e-5f));
+	q.Clear();
+	ASSERT(IsEpsqual(q, Quaternion(0, 0, 0, 1)));
+
+	// Rotate point & Ray3D
+	q.SetFromAxisAngle(Point3D(0, 0, 1), halfpi);
+	ASSERT(IsEpsqual(q.Rotate(Point3D(1, 0, 0)), Point3D(0, 1, 0), 1e-5f));
+	Ray3D r(Point3D(1, 0, 0), Point3D(0, 1, 0));
+	Ray3D rr = q.Rotate(r);
+	ASSERT(IsEpsqual(rr.origin, Point3D(0, 1, 0), 1e-5f));
+	ASSERT(IsEpsqual(rr.direction, Point3D(-1, 0, 0), 1e-5f));
+	ASSERT(IsNull(q.Rotate(Ray3D(Null))));
+
+	Quaternion qu;
+	qu.SetFromAxisAngle(Point3D(0, 2, 0), halfpi);
+	ASSERT(IsEpsqual(qu.Length(), 1.0f, 1e-5f));
+
+	// Normalize & Conjugate
+	Quaternion qbig(2, 0, 0, 2);
+	qbig.Normalize();
+	ASSERT(IsEpsqual(qbig.Length(), 1.0f, 1e-5f));
+	Quaternion qc = q.Conjugate();
+	ASSERT(IsEpsqual(q * qc, Quaternion(0, 0, 0, 1), 1e-5f));
+
+	// Composition vs GetMatrix and GetMatrixGL
+	Quaternion qx, qy;
+	qx.SetFromAxisAngle(Point3D(1, 0, 0), halfpi);
+	qy.SetFromAxisAngle(Point3D(0, 1, 0), halfpi);
+	Quaternion qxy = qx * qy;
+	ASSERT(IsEpsqual(qxy.Rotate(Point3D(1, 0, 0)), qx.Rotate(qy.Rotate(Point3D(1, 0, 0))), 1e-5f));
+	ASSERT(IsEpsqual(qxy.GetMatrix(), qy.GetMatrix() * qx.GetMatrix(), 1e-5f));
+	ASSERT(IsEpsqual(qxy.GetMatrixGL(), qx.GetMatrixGL() * qy.GetMatrixGL(), 1e-5f));
+
+	Point3D p(1.5f, -2.0f, 0.7f);
+	ASSERT(IsEpsqual(p * qxy.GetMatrix(), qxy.Rotate(p), 1e-5f));
+	ASSERT(IsEpsqual(p * qxy.GetMatrixGL(), qxy.Rotate(p), 1e-5f));
+
+	// Slerp (midpoint, endpoints, antipodal short-path, near-parallel fallback)
+	Quaternion qa(0, 0, 0, 1);
+	Quaternion qb;
+	qb.SetFromAxisAngle(Point3D(0, 0, 1), halfpi);
+	ASSERT(IsEpsqual(Quaternion::Slerp(qa, qb, 0.0f), qa, 1e-5f));
+	ASSERT(IsEpsqual(Quaternion::Slerp(qa, qb, 1.0f), qb, 1e-5f));
+	const float invsqrt2 = 1.0f / sqrt(2.0f);
+	ASSERT(IsEpsqual(Quaternion::Slerp(qa, qb, 0.5f).Rotate(Point3D(1, 0, 0)),
+	                 Point3D(invsqrt2, invsqrt2, 0), 1e-5f));
+
+	Quaternion neg_qb(-qb.x, -qb.y, -qb.z, -qb.w);
+	ASSERT(IsEpsqual(Quaternion::Slerp(qa, neg_qb, 0.5f).Rotate(Point3D(1, 0, 0)),
+	                 Point3D(invsqrt2, invsqrt2, 0), 1e-5f));
+
+	Quaternion qnear;
+	qnear.SetFromAxisAngle(Point3D(0, 0, 1), 0.01f);
+	Quaternion qmid = Quaternion::Slerp(qa, qnear, 0.5f);
+	ASSERT(IsEpsqual(qmid.Length(), 1.0f, 1e-5f));
+	ASSERT(IsEpsqual(qmid.Rotate(Point3D(1, 0, 0)), Point3D(cos(0.005f), sin(0.005f), 0), 1e-5f));
+
+	// Hash, Value, Ref, Serialization
+	ASSERT(qb.GetHashValue() == CombineHash(qb.x, qb.y, qb.z, qb.w));
+	Value vq = qb;
+	ASSERT(IsEpsqual(vq.To<Quaternion>(), qb));
+	Ref rq = qb;
+	ASSERT(IsEpsqual(rq.GetValue().To<Quaternion>(), qb));
+
+	Quaternion out;
+	ASSERT(LoadFromString(out, StoreAsString(qb)));
+	ASSERT(IsEpsqual(out, qb));
+	out = Null;
+	ASSERT(LoadFromJson(out, StoreAsJson(qb)));
+	ASSERT(IsEpsqual(out, qb, 1e-5f));
+	out = Null;
+	ASSERT(LoadFromXML(out, StoreAsXML(qb, "Quaternion")));
+	ASSERT(IsEpsqual(out, qb, 1e-5f));
+
 	LOG("Quaternion: All tests passed.");
 }
+
 void TestRay3D()
 {
-	// Construction and state
+	const float eps = std::numeric_limits<float>::epsilon();
+	const float quarterpi = float(M_PI) * 0.25f;
+
+	// Construction, FromPoints, Zero, Null, At, Normalize, Offset, ClosestPointTo
 	{
-		Ray3D r1;
-		Ray3D r2(Point3D(1, 2, 3), Point3D(0, 0, 1));
-		Ray3D r3(1, 2, 3, 0, 0, 1);
-		Ray3D nullray = Null;
+		Ray3D zero;
+		ASSERT(zero.IsZero());
+		ASSERT(IsNull(Ray3D(Null)));
+		ASSERT(IsNull(Ray3D::FromPoints(Point3D(1, 1, 1), Point3D(1, 1, 1))));
 
-		ASSERT(r1.IsZero());
-		ASSERT(r1.origin.IsZero() && r1.direction.IsZero());
-		ASSERT(r2 == r3);
-		ASSERT(r2.origin == Point3D(1, 2, 3) && r2.direction == Point3D(0, 0, 1));
-		ASSERT(IsNull(nullray));
-		ASSERT(Nvl(nullray, r2) == r2);
-		ASSERT(Nvl(r2, r1) == r2);
+		Ray3D r = Ray3D::FromPoints(Point3D(0, 0, 0), Point3D(0, 0, 10));
+		ASSERT(r.IsUnit());
+		ASSERT(r.At(5.0f) == Point3D(0, 0, 5));
+		ASSERT(r(5.0f) == Point3D(0, 0, 5));
+		ASSERT((-r).direction == Point3D(0, 0, -1));
+		ASSERT((r + Point3D(1, 2, 3)).origin == Point3D(1, 2, 3));
+		ASSERT((r - Point3D(1, 2, 3)).origin == Point3D(-1, -2, -3));
+		ASSERT(r.Offseted(1, 2, 3).origin == Point3D(1, 2, 3));
+		r.Offset(1, 2, 3);
+		ASSERT(r.origin == Point3D(1, 2, 3));
 
-		r3.SetNull();
-		ASSERT(IsNull(r3));
-		r3.Clear();
-		ASSERT(r3.IsZero());
+		Ray3D unnorm(0, 0, 0, 3, 4, 0);
+		ASSERT(!unnorm.IsUnit());
+		ASSERT(unnorm.Normalized().IsUnit());
+		unnorm.Normalize();
+		ASSERT(unnorm.IsUnit());
 
-		Ray3D r4 = Ray3D::FromPoints(Point3D(1, 2, 3), Point3D(1, 2, 10));
-		ASSERT(r4.origin == Point3D(1, 2, 3));
-		ASSERT(IsEpsqual(r4.direction, Point3D(0, 0, 1)));
-		ASSERT(r4.IsUnit());
+		Ray3D rx(Point3D(0, 0, 0), Point3D(1, 0, 0));
+		ASSERT(rx.ClosestPointTo(Point3D(5, 3, 4)) == Point3D(5, 0, 0));
+		ASSERT(rx.ClosestPointTo(Point3D(-5, 3, 4)) == Point3D(0, 0, 0));
+		ASSERT(rx.DistanceTo(Point3D(5, 3, 4)) == 5.0f);
+		ASSERT(Nvl(Ray3D(Null), rx) == rx);
 	}
 
-	// Evaluation, normalization and offset
+	// IntersectPlane
 	{
-		Ray3D ray(Point3D(1, 2, 3), Point3D(0, 3, 4));
-		ASSERT(!ray.IsUnit());
+		Ray3D r(Point3D(0, 0, 5), Point3D(0, 0, -1));
+		Ray3D::Hit h = r.IntersectPlane(Point3D(0, 0, 0), Point3D(0, 0, 2));
+		ASSERT(h && IsEpsqual(h.distance, 5.0f, 1e-5f));
+		ASSERT(IsEpsqual(h.point, Point3D(0, 0, 0), 1e-5f));
+		ASSERT(IsEpsqual(h.normal, Point3D(0, 0, 1), 1e-5f));
 
-		Ray3D norm = ray.Normalized();
-		ASSERT(norm.IsUnit());
-		ASSERT(IsEpsqual(norm.direction, Point3D(0.0f, 0.6f, 0.8f)));
+		Ray3D back(Point3D(0, 0, -5), Point3D(0, 0, 1));
+		ASSERT(!back.IntersectPlane(Point3D(0, 0, 0), Point3D(0, 0, 1), false));
+		Ray3D::Hit bh = back.IntersectPlane(Point3D(0, 0, 0), Point3D(0, 0, 1), true);
+		ASSERT(bh && IsEpsqual(bh.normal, Point3D(0, 0, -1), 1e-5f));
 
-		ray.Normalize();
-		ASSERT(ray.IsUnit());
-		ASSERT(IsEpsqual(ray.At(5.0f), Point3D(1.0f, 5.0f, 7.0f)));
-		ASSERT(IsEpsqual(ray(5.0f), ray.At(5.0f)));
-
-		Ray3D off = ray.Offseted(2, 3, 4);
-		ASSERT(off.origin == Point3D(3, 5, 7));
-		ASSERT(off.direction == ray.direction);
-
-		off.Offset(Point3D(-2, -3, -4));
-		ASSERT(off == ray);
+		ASSERT(!Ray3D(0, 0, 5, 1, 0, 0).IntersectPlane(Point3D(0, 0, 0), Point3D(0, 0, 1), true));
+		ASSERT(!Ray3D(0, 0, 5, 0, 0, 1).IntersectPlane(Point3D(0, 0, 0), Point3D(0, 0, 1), true));
 	}
 
-	// Closest point and distance
+	// IntersectSphere / IntersectsSphere
 	{
-		Ray3D ray(Point3D(0, 0, 0), Point3D(1, 0, 0));
+		Ray3D r(Point3D(0, 0, 5), Point3D(0, 0, -1));
+		Ray3D::Hit h = r.IntersectSphere(Point3D(0, 0, 0), 1.0f);
+		ASSERT(h && IsEpsqual(h.distance, 4.0f, 1e-5f));
+		ASSERT(IsEpsqual(h.point, Point3D(0, 0, 1), 1e-5f));
+		ASSERT(IsEpsqual(h.normal, Point3D(0, 0, 1), 1e-5f));
+		ASSERT(r.IntersectsSphere(Point3D(0, 0, 0), 1.0f, 4.0f));
+		ASSERT(!r.IntersectsSphere(Point3D(0, 0, 0), 1.0f, 3.9f));
 
-		// Forward projection (t > 0)
-		ASSERT(IsEpsqual(ray.ClosestPointTo(Point3D(3, 4, 0)), Point3D(3, 0, 0)));
-		ASSERT(IsEpsqual(ray.DistanceTo(Point3D(3, 4, 0)), 4.0f));
-
-		// Behind origin (clamped to t = 0)
-		ASSERT(IsEpsqual(ray.ClosestPointTo(Point3D(-3, 4, 0)), Point3D(0, 0, 0)));
-		ASSERT(IsEpsqual(ray.DistanceTo(Point3D(-3, 4, 0)), 5.0f));
-
-		// On ray
-		ASSERT(IsEpsqual(ray.ClosestPointTo(Point3D(5, 0, 0)), Point3D(5, 0, 0)));
-		ASSERT(IsEpsqual(ray.DistanceTo(Point3D(5, 0, 0)), 0.0f));
+		// Tangent, inside, miss, invalid radius
+		ASSERT(Ray3D(1, 0, 5, 0, 0, -1).IntersectsSphere(Point3D(0, 0, 0), 1.0f));
+		Ray3D::Hit inside = Ray3D(0, 0, 0, 0, 0, 1).IntersectSphere(Point3D(0, 0, 0), 2.0f);
+		ASSERT(inside && IsEpsqual(inside.distance, 2.0f, 1e-5f));
+		ASSERT(!Ray3D(5, 0, 5, 0, 0, -1).IntersectsSphere(Point3D(0, 0, 0), 1.0f));
+		ASSERT(!r.IntersectsSphere(Point3D(0, 0, 0), 0.0f));
+		ASSERT(!r.IntersectsSphere(Point3D(0, 0, 0), -1.0f));
 	}
 
-	// Plane intersection
-	{
-		Ray3D ray(Point3D(0, 0, 5), Point3D(0, 0, -1));
-		Point3D pp(0, 0, 0);
-		Point3D pn(0, 0, 1);
-
-		Ray3D::Hit hit = ray.IntersectPlane(pp, pn);
-		ASSERT(hit);
-		ASSERT(IsEpsqual(hit.distance, 5.0f));
-		ASSERT(IsEpsqual(hit.point, Point3D(0, 0, 0)));
-		ASSERT(IsEpsqual(hit.normal, Point3D(0, 0, 1)));
-
-		// Back-face culling
-		Ray3D backray(Point3D(0, 0, -5), Point3D(0, 0, 1));
-		ASSERT(!backray.IntersectPlane(pp, pn, false));
-		Ray3D::Hit backhit = backray.IntersectPlane(pp, pn, true);
-		ASSERT(backhit);
-		ASSERT(IsEpsqual(backhit.distance, 5.0f));
-
-		// Parallel and behind-origin misses
-		Ray3D parray(Point3D(0, 0, 5), Point3D(1, 0, 0));
-		Ray3D awayray(Point3D(0, 0, 5), Point3D(0, 0, 1));
-		ASSERT(!parray.IntersectPlane(pp, pn));
-		ASSERT(!awayray.IntersectPlane(pp, pn));
-	}
-
-	// Sphere intersection
-	{
-		Point3D center(0, 0, 0);
-		float radius = 2.0f;
-
-		// Hit from outside
-		Ray3D ray(Point3D(0, 0, 5), Point3D(0, 0, -1));
-		ASSERT(ray.IntersectsSphere(center, radius));
-		ASSERT(!ray.IntersectsSphere(center, radius, 2.0f));
-
-		Ray3D::Hit hit = ray.IntersectSphere(center, radius);
-		ASSERT(hit);
-		ASSERT(IsEpsqual(hit.distance, 3.0f));
-		ASSERT(IsEpsqual(hit.point, Point3D(0, 0, 2)));
-		ASSERT(IsEpsqual(hit.normal, Point3D(0, 0, 1)));
-
-		// Origin inside sphere
-		Ray3D inray(Point3D(0, 0, 0), Point3D(0, 0, -1));
-		Ray3D::Hit inhit = inray.IntersectSphere(center, radius);
-		ASSERT(inhit);
-		ASSERT(IsEpsqual(inhit.distance, 2.0f));
-		ASSERT(IsEpsqual(inhit.point, Point3D(0, 0, -2)));
-
-		// Misses
-		Ray3D missray(Point3D(5, 0, 5), Point3D(0, 0, -1));
-		Ray3D awayray(Point3D(0, 0, 5), Point3D(0, 0, 1));
-		ASSERT(!missray.IntersectsSphere(center, radius));
-		ASSERT(!missray.IntersectSphere(center, radius));
-		ASSERT(!awayray.IntersectsSphere(center, radius));
-	}
-
-	// Box3D intersection
+	// Intersects / Intersect Box3D
 	{
 		Box3D box(-1, -1, -1, 1, 1, 1);
+		Ray3D r(Point3D(0, 0, 5), Point3D(0, 0, -1));
+		float tmin = 0, tmax = 0;
+		ASSERT(r.Intersects(box, tmin, tmax));
+		ASSERT(IsEpsqual(tmin, 4.0f, 1e-5f) && IsEpsqual(tmax, 6.0f, 1e-5f));
+		ASSERT(r.Intersects(box, 4.0f));
+		ASSERT(!r.Intersects(box, 3.9f));
 
-		Ray3D ray(Point3D(0, 0, 5), Point3D(0, 0, -1));
-		float tmin = 0.0f, tmax = 0.0f;
-		ASSERT(ray.Intersects(box, tmin, tmax));
-		ASSERT(IsEpsqual(tmin, 4.0f));
-		ASSERT(IsEpsqual(tmax, 6.0f));
-		ASSERT(ray.Intersects(box));
-		ASSERT(!ray.Intersects(box, 3.0f));
+		Ray3D::Hit h = r.Intersect(box);
+		ASSERT(h && IsEpsqual(h.distance, 4.0f, 1e-5f));
+		ASSERT(IsEpsqual(h.point, Point3D(0, 0, 1), 1e-5f));
+		ASSERT(IsEpsqual(h.normal, Point3D(0, 0, 1), 1e-5f));
 
-		Ray3D::Hit hit = ray.Intersect(box);
-		ASSERT(hit);
-		ASSERT(IsEpsqual(hit.distance, 4.0f));
-		ASSERT(IsEpsqual(hit.point, Point3D(0, 0, 1)));
-		ASSERT(IsEpsqual(hit.normal, Point3D(0, 0, 1)));
-		ASSERT(!ray.Intersect(box, 3.0f));
+		Ray3D inside(Point3D(0, 0, 0), Point3D(0, 0, -1));
+		ASSERT(inside.Intersects(box, tmin, tmax));
+		ASSERT(tmin == 0.0f && IsEpsqual(tmax, 1.0f, 1e-5f));
+		Ray3D::Hit ih = inside.Intersect(box);
+		ASSERT(ih && IsEpsqual(ih.distance, 1.0f, 1e-5f));
+		ASSERT(IsEpsqual(ih.normal, Point3D(0, 0, -1), 1e-5f));
 
-		// Origin inside box
-		Ray3D inray(Point3D(0, 0, 0), Point3D(1, 0, 0));
-		ASSERT(inray.Intersects(box, tmin, tmax));
-		ASSERT(tmin <= 0.0f && IsEpsqual(tmax, 1.0f));
-		Ray3D::Hit inhit = inray.Intersect(box);
-		ASSERT(inhit);
-		ASSERT(IsEpsqual(inhit.point, Point3D(1, 0, 0)));
-
-		// Miss
-		Ray3D missray(Point3D(5, 5, 5), Point3D(0, 0, -1));
-		ASSERT(!missray.Intersects(box));
-		ASSERT(!missray.Intersect(box));
+		ASSERT(!Ray3D(0, 0, 5, 0, 0, 1).Intersect(box));
+		ASSERT(!r.Intersect(box, -1.0f));
+		ASSERT(!r.Intersect(Box3D(Null)));
+		ASSERT(!Ray3D(0, 0, 0, 0, 0, 0).Intersect(box));
+		ASSERT(!Ray3D(0, 0, 0, 0, 0, 0).Intersects(box));
 	}
 
-	// Triangle intersection
+	// IntersectTriangle (center, vertex barycentrics, back-face culling, edge cases)
 	{
-		Point3D v0(-1, -1, 0);
-		Point3D v1( 1, -1, 0);
-		Point3D v2( 0,  1, 0);
-
-		Ray3D ray(Point3D(0, 0, 5), Point3D(0, 0, -1));
-		ASSERT(ray.IntersectsTriangle(v0, v1, v2));
-		ASSERT(!ray.IntersectsTriangle(v0, v1, v2, false, 4.0f));
-
-		Ray3D::Hit hit = ray.IntersectTriangle(v0, v1, v2);
-		ASSERT(hit);
-		ASSERT(IsEpsqual(hit.distance, 5.0f));
-		ASSERT(IsEpsqual(hit.point, Point3D(0, 0, 0)));
-		ASSERT(IsEpsqual(hit.normal, Point3D(0, 0, 1)));
-		ASSERT(IsEpsqual(hit.barycentric.x + hit.barycentric.y + hit.barycentric.z, 1.0f, 1e-5f));
-
-		Point3D bp = v0 * hit.barycentric.x + v1 * hit.barycentric.y + v2 * hit.barycentric.z;
-		ASSERT(IsEpsqual(bp, hit.point, 1e-5f));
+		Point3D v0(-1, -1, 0), v1(1, -1, 0), v2(0, 1, 0);
+		Ray3D r(Point3D(0, 0, 5), Point3D(0, 0, -1));
+		Ray3D::Hit h = r.IntersectTriangle(v0, v1, v2);
+		ASSERT(h && IsEpsqual(h.distance, 5.0f, 1e-5f));
+		ASSERT(IsEpsqual(h.point, Point3D(0, 0, 0), 1e-5f));
+		ASSERT(IsEpsqual(h.normal, Point3D(0, 0, 1), 1e-5f));
+		ASSERT(IsEpsqual(h.barycentric, Point3D(0.25f, 0.25f, 0.5f), 1e-5f));
+		ASSERT(r.IntersectsTriangle(v0, v1, v2, false, 6.0f));
+		ASSERT(r.IntersectsTriangle(v0, v1, v2, false, 5.0f)); // inclusive maxdist
+		ASSERT(!r.IntersectsTriangle(v0, v1, v2, false, 4.9f));
 
 		// Vertex hit barycentric check
-		Ray3D vray(Point3D(-1, -1, 3), Point3D(0, 0, -1));
-		Ray3D::Hit vhit = vray.IntersectTriangle(v0, v1, v2);
-		ASSERT(vhit);
-		ASSERT(IsEpsqual(vhit.barycentric, Point3D(1, 0, 0), 1e-5f));
+		Ray3D rv(Point3D(1, -1, 5), Point3D(0, 0, -1));
+		Ray3D::Hit vh = rv.IntersectTriangle(v0, v1, v2);
+		ASSERT(vh && IsEpsqual(vh.barycentric, Point3D(0, 1, 0), 1e-5f));
 
 		// Back-face culling
-		Ray3D backray(Point3D(0, 0, -5), Point3D(0, 0, 1));
-		ASSERT(!backray.IntersectsTriangle(v0, v1, v2, false));
-		ASSERT(!backray.IntersectTriangle(v0, v1, v2, false));
-		ASSERT(backray.IntersectsTriangle(v0, v1, v2, true));
-		Ray3D::Hit backhit = backray.IntersectTriangle(v0, v1, v2, true);
-		ASSERT(backhit);
-		ASSERT(IsEpsqual(backhit.distance, 5.0f));
+		Ray3D back(Point3D(0, 0, -5), Point3D(0, 0, 1));
+		ASSERT(!back.IntersectTriangle(v0, v1, v2, false));
+		Ray3D::Hit bh = back.IntersectTriangle(v0, v1, v2, true);
+		ASSERT(bh && IsEpsqual(bh.distance, 5.0f, 1e-5f));
+		ASSERT(IsEpsqual(bh.normal, Point3D(0, 0, -1), 1e-5f));
 
-		// Outside triangle bounds
-		Ray3D missray(Point3D(2, 2, 5), Point3D(0, 0, -1));
-		ASSERT(!missray.IntersectsTriangle(v0, v1, v2, true));
-		ASSERT(!missray.IntersectTriangle(v0, v1, v2, true));
+		// Miss, parallel, degenerate collinear triangle
+		ASSERT(!Ray3D(5, 5, 5, 0, 0, -1).IntersectTriangle(v0, v1, v2));
+		ASSERT(!Ray3D(0, 0, 5, 1, 0, 0).IntersectTriangle(v0, v1, v2, true));
+		ASSERT(!r.IntersectTriangle(Point3D(0, 0, 0), Point3D(1, 0, 0), Point3D(2, 0, 0), true));
 	}
 
-	// UnProject (MatrixGL and Matrix4D)
+	// Ray3D & Hit transformation (Matrix4D and MatrixGL, non-uniform scale + rotation + translation)
 	{
-		Rectf vp(0, 0, 800, 600);
-		Pointf center(400, 300);
+		Point3D v0(-1, -1, 0), v1(1, -1, 0), v2(0, 1, 0);
+		Ray3D localray(Point3D(0.1f, 0.2f, 5.0f), Point3D(0, 0, -1));
+		Ray3D::Hit localhit = localray.IntersectTriangle(v0, v1, v2);
+		ASSERT(localhit);
 
-		// MatrixGL
-		MatrixGL projgl = MatrixGL::Perspective((float)(M_PI / 3.0), 800.0f / 600.0f, 0.1f, 100.0f);
+		Matrix4D xf = Matrix4D::Scale(2.0f, 3.0f, 0.5f) * Matrix4D::RotationY(quarterpi) * Matrix4D::Translation(3, -1, -2);
+		Ray3D worldray = localray * xf;
+		ASSERT(worldray.IsUnit());
+		Ray3D::Hit worldhit = worldray.IntersectTriangle(v0 * xf, v1 * xf, v2 * xf);
+		Ray3D::Hit thit = localhit.Transformed(xf, worldray.origin);
+		ASSERT(worldhit && thit);
+		ASSERT(IsEpsqual(thit.distance, worldhit.distance, 1e-4f));
+		ASSERT(IsEpsqual(thit.point, worldhit.point, 1e-4f));
+		ASSERT(IsEpsqual(thit.normal, worldhit.normal, 1e-4f));
+		ASSERT(IsNull(localhit.Transformed(Matrix4D::Zero())));
+		ASSERT(IsNull(Ray3D::Hit(Null).Transformed(xf)));
+
+		MatrixGL xfgl = MatrixGL::Translation(3, -1, -2) * MatrixGL::RotationY(quarterpi) * MatrixGL::Scale(2.0f, 3.0f, 0.5f);
+		Ray3D worldray_gl = Transform(localray, xfgl);
+		Ray3D::Hit worldhit_gl = worldray_gl.IntersectTriangle(v0 * xfgl, v1 * xfgl, v2 * xfgl);
+		Ray3D::Hit thit_gl = localhit.Transformed(xfgl, worldray_gl.origin);
+		ASSERT(worldhit_gl && thit_gl);
+		ASSERT(IsEpsqual(thit_gl.distance, worldhit_gl.distance, 1e-4f));
+		ASSERT(IsEpsqual(thit_gl.point, worldhit_gl.point, 1e-4f));
+		ASSERT(IsEpsqual(thit_gl.normal, worldhit_gl.normal, 1e-4f));
+
+		ASSERT(!IsNull(localray * Matrix4D::Scale(0.0003f)));
+		Ray3D::Hit bighit = localhit.Transformed(Matrix4D::RotationX(quarterpi) * Matrix4D::Scale(10000.0f));
+		ASSERT(IsEpsqual(bighit.normal, Point3D(0, 0, 1) * Matrix4D::RotationX(quarterpi), 1e-4f));
+	}
+
+	// UnProject (Matrix4D and MatrixGL, center and off-center screen point)
+	{
+		Rect_<float> vp(0, 0, 800, 600);
+		Point_<float> center(400, 300);
+		float fov = float(M_PI) / 3.0f;
+		float aspect = 800.0f / 600.0f;
+
+		Matrix4D proj = Matrix4D::Perspective(fov, aspect, 0.1f, 100.0f);
+		Matrix4D view = Matrix4D::LookAt(Point3D(0, 0, 5), Point3D(0, 0, 0), Point3D(0, 1, 0));
+		Ray3D r1 = Ray3D::UnProject(center, vp, proj, view);
+		Ray3D r2 = Ray3D::UnProject(center, vp, view * proj);
+		ASSERT(r1.IsUnit() && IsEpsqual(r1, r2, 1e-5f));
+		ASSERT(IsEpsqual(r1.direction, Point3D(0, 0, -1), 1e-5f));
+
+		// Off-center round-trip check
+		Point3D target(2.0f, 1.5f, -1.0f);
+		Point3D ndc = target * (view * proj);
+		Point_<float> screen((ndc.x + 1.0f) * 0.5f * 800.0f, (1.0f - ndc.y) * 0.5f * 600.0f);
+		Ray3D r_off = Ray3D::UnProject(screen, vp, proj, view);
+		Ray3D::Hit h_off = r_off.IntersectPlane(Point3D(0, 0, -1.0f), Point3D(0, 0, 1));
+		ASSERT(h_off && IsEpsqual(h_off.point, target, 1e-3f));
+
+		MatrixGL projgl = MatrixGL::Perspective(fov, aspect, 0.1f, 100.0f);
 		MatrixGL viewgl = MatrixGL::LookAt(Point3D(0, 0, 5), Point3D(0, 0, 0), Point3D(0, 1, 0));
 		Ray3D rgl1 = Ray3D::UnProject(center, vp, projgl, viewgl);
 		Ray3D rgl2 = Ray3D::UnProject(center, vp, projgl * viewgl);
-
-		ASSERT(!IsNull(rgl1) && rgl1.IsUnit());
+		ASSERT(rgl1.IsUnit() && IsEpsqual(rgl1, rgl2, 1e-5f));
 		ASSERT(IsEpsqual(rgl1.direction, Point3D(0, 0, -1), 1e-5f));
-		ASSERT(IsEpsqual(rgl1, rgl2, 1e-5f));
 
-		Ray3D::Hit hgl = rgl1.IntersectPlane(Point3D(0, 0, 0), Point3D(0, 0, 1));
-		ASSERT(hgl && IsEpsqual(hgl.point, Point3D(0, 0, 0), 1e-5f));
-
-		// Matrix4D
-		Matrix4D proj4 = Matrix4D::Perspective((float)(M_PI / 3.0), 800.0f / 600.0f, 0.1f, 100.0f);
-		Matrix4D view4 = Matrix4D::LookAt(Point3D(0, 0, 5), Point3D(0, 0, 0), Point3D(0, 1, 0));
-		Ray3D r41 = Ray3D::UnProject(center, vp, proj4, view4);
-		Ray3D r42 = Ray3D::UnProject(center, vp, view4 * proj4);
-
-		ASSERT(!IsNull(r41) && r41.IsUnit());
-		ASSERT(IsEpsqual(r41.direction, Point3D(0, 0, -1), 1e-5f));
-		ASSERT(IsEpsqual(r41, r42, 1e-5f));
-
-		Ray3D::Hit h4 = r41.IntersectPlane(Point3D(0, 0, 0), Point3D(0, 0, 1));
-		ASSERT(h4 && IsEpsqual(h4.point, Point3D(0, 0, 0), 1e-5f));
-
-		// Degenerate inputs
-		ASSERT(IsNull(Ray3D::UnProject(center, Rectf(0, 0, 0, 0), projgl, viewgl)));
-		ASSERT(IsNull(Ray3D::UnProject(center, vp, MatrixGL::Zero())));
+		ASSERT(IsNull(Ray3D::UnProject(center, Rect_<float>(0, 0, 0, 0), proj, view)));
 		ASSERT(IsNull(Ray3D::UnProject(center, vp, Matrix4D::Zero())));
 	}
 
-	// Ray transformations (Matrix4D and MatrixGL)
+	// Hit comparisons, Hash, Value, Ref, Serialization
 	{
-		Ray3D ray(Point3D(1, 0, 0), Point3D(0, 0, -1));
+		Ray3D::Hit miss1, miss2 = Null;
+		ASSERT(!miss1 && IsNull(miss1) && miss1 == miss2 && IsEpsqual(miss1, miss2));
 
-		// Translation must shift origin without altering direction
-		Matrix4D trans = Matrix4D::Translation(10, 20, 30);
-		Ray3D tray = ray * trans;
-		ASSERT(IsEpsqual(tray.origin, Point3D(11, 20, 30)));
-		ASSERT(IsEpsqual(tray.direction, Point3D(0, 0, -1)));
-		ASSERT(IsEpsqual(Transform(ray, trans), tray));
+		Ray3D::Hit h1, h2;
+		h1.hit = true; h1.distance = 2.0f; h1.point = Point3D(1, 2, 3); h1.normal = Point3D(0, 0, 1); h1.barycentric = Point3D(0.5f, 0.5f, 0); h1.triangle = 3;
+		h2 = h1; h2.distance = 5.0f;
+		ASSERT(h1 < h2 && h2 > h1 && h1 <= h2 && h2 >= h1 && h1 < miss1);
+		ASSERT(h1 != h2 && IsEpsqual(h1, h1, eps));
+		ASSERT(Nvl(miss1, h1) == h1);
+		ASSERT(h1.GetHashValue() == CombineHash(h1.hit, h1.distance, h1.point, h1.normal).Do(h1.barycentric).Do(h1.triangle));
 
-		// Rotation (90 degrees around Y)
-		Matrix4D ry4 = Matrix4D::RotationY((float)M_PI / 2.0f);
-		MatrixGL rygl = MatrixGL::RotationY((float)M_PI / 2.0f);
-		Ray3D rrot4 = ray * ry4;
-		Ray3D rrotgl = ray * rygl;
+		Value vh = h1;
+		ASSERT(vh.To<Ray3D::Hit>() == h1);
+		Ref rh = h1;
+		ASSERT(rh.GetValue().To<Ray3D::Hit>() == h1);
 
-		ASSERT(IsEpsqual(rrot4.origin, Point3D(0, 0, -1), 1e-5f));
-		ASSERT(IsEpsqual(rrot4.direction, Point3D(-1, 0, 0), 1e-5f));
-		ASSERT(IsEpsqual(rrot4, rrotgl, 1e-5f));
+		Ray3D::Hit ho;
+		ASSERT(LoadFromString(ho, StoreAsString(h1)));
+		ASSERT(ho == h1);
+		ho = Null;
+		ASSERT(LoadFromJson(ho, StoreAsJson(h1)));
+		ASSERT(IsEpsqual(ho, h1, 1e-5f));
+		ho = Null;
+		ASSERT(LoadFromXML(ho, StoreAsXML(h1, "Hit")));
+		ASSERT(IsEpsqual(ho, h1, 1e-5f));
 
-		Ray3D inplace = ray;
-		inplace *= rygl;
-		ASSERT(IsEpsqual(inplace, rrotgl, 1e-5f));
-
-		// Null propagation
-		ASSERT(IsNull(ray * Matrix4D(Null)));
-		ASSERT(IsNull(Ray3D(Null) * trans));
-	}
-
-	// Hit ordering and transformations
-	{
-		Ray3D::Hit miss;
-		Ray3D::Hit nullhit = Null;
-		ASSERT(!miss && IsNull(miss) && IsNull(nullhit));
-		ASSERT(miss == nullhit);
-
-		Ray3D::Hit nearhit, farhit;
-		nearhit.hit = true;
-		nearhit.distance = 2.5f;
-		nearhit.point = Point3D(0, 0, 2.5f);
-		nearhit.normal = Point3D(0, 0, 1);
-		nearhit.triangle = 0;
-
-		farhit.hit = true;
-		farhit.distance = 6.0f;
-		farhit.point = Point3D(0, 0, -1.0f);
-		farhit.normal = Point3D(0, 0, 1);
-		farhit.triangle = 1;
-
-		ASSERT(nearhit < farhit);
-		ASSERT(farhit > nearhit);
-		ASSERT(nearhit <= nearhit && farhit >= nearhit);
-		ASSERT(nearhit < miss);
-		ASSERT(Nvl(miss, nearhit) == nearhit);
-
-		// Local-to-world Hit transformation vs direct world hit
-		MatrixGL xf = MatrixGL::Translation(3, -1, -2) * MatrixGL::RotationY((float)M_PI / 4.0f);
-		MatrixGL inv = xf.Inverse();
-
-		Ray3D worldray = Ray3D::FromPoints(Point3D(0, 0, 5), Point3D(3, -1, -2));
-		Ray3D localray = worldray * inv;
-
-		Ray3D::Hit localhit = localray.IntersectSphere(Point3D(0, 0, 0), 1.5f);
-		ASSERT(localhit);
-
-		Ray3D::Hit worldhit = localhit.Transformed(xf, worldray.origin);
-		Ray3D::Hit directhit = worldray.IntersectSphere(Point3D(3, -1, -2), 1.5f);
-		ASSERT(directhit);
-		ASSERT(IsEpsqual(worldhit.distance, directhit.distance, 1e-4f));
-		ASSERT(IsEpsqual(worldhit.point, directhit.point, 1e-4f));
-		ASSERT(IsEpsqual(worldhit.normal, directhit.normal, 1e-4f));
-
-		// Rotated triangle Hit transformation (verifies normal and point rotation)
-		Point3D tv0(-1, -1, 0), tv1(1, -1, 0), tv2(0, 1, 0);
-		Point3D wv0 = tv0 * xf, wv1 = tv1 * xf, wv2 = tv2 * xf;
-		Ray3D tray = Ray3D::FromPoints(Point3D(0, 0, 5), (wv0 + wv1 + wv2) / 3.0f);
-		Ray3D::Hit tlhit = (tray * inv).IntersectTriangle(tv0, tv1, tv2);
-		ASSERT(tlhit);
-
-		Ray3D::Hit twhit = tlhit.Transformed(xf, tray.origin);
-		Ray3D::Hit tdhit = tray.IntersectTriangle(wv0, wv1, wv2);
-		ASSERT(tdhit);
-		ASSERT(IsEpsqual(twhit.distance, tdhit.distance, 1e-4f));
-		ASSERT(IsEpsqual(twhit.point, tdhit.point, 1e-4f));
-		ASSERT(IsEpsqual(twhit.normal, tdhit.normal, 1e-4f));
-
-		// Matrix4D Hit transform and Clear
-		Matrix4D xf4 = Matrix4D::Translation(3, -1, -2);
-		Ray3D::Hit h4 = localhit * xf4;
-		ASSERT(h4 == Transform(localhit, xf4));
-		h4.Clear();
-		ASSERT(!h4 && IsNull(h4));
-	}
-
-	// Operators, hash and serialization
-	{
-		Ray3D r1(Point3D(1, 2, 3), Point3D(0, 1, 0));
-		Ray3D r2(Point3D(4, 6, 8), Point3D(0, 1, 0));
-
-		ASSERT(+r1 == r1);
-		ASSERT(-r1 == Ray3D(Point3D(1, 2, 3), Point3D(0, -1, 0)));
-		ASSERT(r1 + Point3D(3, 4, 5) == r2);
-		ASSERT(r2 - Point3D(3, 4, 5) == r1);
-		ASSERT(r1 != r2);
-
-		Ray3D r3 = r1;
-		r3 += Point3D(3, 4, 5);
-		ASSERT(r3 == r2);
-		r3 -= Point3D(3, 4, 5);
-		ASSERT(r3 == r1);
-
-		ASSERT(r1.GetHashValue() == CombineHash(r1.origin, r1.direction));
-
-		// Ray3D JSON and XML
-		String rjson = StoreAsJson(r1);
-		Ray3D rj;
-		LoadFromJson(rj, rjson);
-		ASSERT(rj == r1);
-
-		String rxml = StoreAsXML(r1);
-		Ray3D rx;
-		LoadFromXML(rx, rxml);
-		ASSERT(rx == r1);
-
-		// Ray3D::Hit JSON and XML
-		Ray3D::Hit h1 = r1.IntersectPlane(Point3D(0, 5, 0), Point3D(0, -1, 0));
-		h1.triangle = 7;
-		h1.barycentric = Point3D(0.25f, 0.5f, 0.25f);
-
-		String hjson = StoreAsJson(h1);
-		Ray3D::Hit hj;
-		LoadFromJson(hj, hjson);
-		ASSERT(hj == h1);
-
-		String hxml = StoreAsXML(h1);
-		Ray3D::Hit hx;
-		LoadFromXML(hx, hxml);
-		ASSERT(hx == h1);
+		Ray3D r(Point3D(1, 2, 3), Point3D(0, 1, 0)), ro;
+		ASSERT(LoadFromString(ro, StoreAsString(r)));
+		ASSERT(ro == r);
+		ro = Null;
+		ASSERT(LoadFromJson(ro, StoreAsJson(r)));
+		ASSERT(ro == r);
+		ro = Null;
+		ASSERT(LoadFromXML(ro, StoreAsXML(r, "Ray3D")));
+		ASSERT(ro == r);
 	}
 
 	LOG("Ray3D: All tests passed.");
@@ -1306,12 +1115,12 @@ void TestRay3D()
 
 CONSOLE_APP_MAIN
 {
-	StdLogSetup(LOG_COUT|LOG_FILE);
-	
 	TestPoint3D();
 	TestPoint4D();
 	TestBox3D();
 	TestMatrix4D();
+	TestMatrix4GL();
 	TestQuaternion();
 	TestRay3D();
+	LOG("Xform3D: All tests passed.");
 }
